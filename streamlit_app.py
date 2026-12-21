@@ -32,9 +32,13 @@ app_js = (ROOT / "app.js").read_text(encoding="utf-8")
 
 # Inline local assets so Streamlit iframe renders cleanly without external asset paths
 bundled = (
-    html.replace('<link rel="stylesheet" href="styles.css" />', f"<style>\n{css}\n</style>")
+    html.replace('<link rel="stylesheet" href="./styles.css" />', f"<style>\n{css}\n</style>")
+    .replace('<link rel="stylesheet" href="./styles.css">', f"<style>\n{css}\n</style>")
+    .replace('<link rel="stylesheet" href="styles.css" />', f"<style>\n{css}\n</style>")
     .replace('<link rel="stylesheet" href="styles.css">', f"<style>\n{css}\n</style>")
+    .replace('<script src="./engine.js"></script>', f"<script>\n{engine_js}\n</script>")
     .replace('<script src="engine.js"></script>', f"<script>\n{engine_js}\n</script>")
+    .replace('<script src="./app.js"></script>', f"<script>\n{app_js}\n</script>")
     .replace('<script src="app.js"></script>', f"<script>\n{app_js}\n</script>")
 )
 
