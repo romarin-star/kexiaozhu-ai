@@ -1,0 +1,6 @@
+*.jks
+*.keystore
+*.idsig
+build*/
+__pycache__/
+.DS_Store

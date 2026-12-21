@@ -4,9 +4,9 @@
 
 ## 在线体验与部署
 
-- **GitHub Pages 在线体验**：`https://romarin-star.github.io/kexiaozu/`
+- **GitHub Pages 在线体验**：`https://romarin-star.github.io/kexiaozhu-ai/`
 - **Streamlit Community Cloud 部署**：仓库根目录已提供 `streamlit_app.py` 与 `requirements.txt`，可在 Streamlit Cloud 直接选择本仓库一键部署。
-- **Android 真机安装**：可直接下载仓库中的 `kexiaozhu_v3.9.2_apk.zip（解压即得 课小助_v3.9.2.apk）` 安装体验（支持桌面 4×2 可滚动小组件、内置教务登录浏览器、20 页 PDF 渲染与系统日历同步）。
+- **Android 真机安装**：可直接下载仓库中的 `课小助_v3.9.2.apk` 安装体验（支持桌面 4×2 可滚动小组件、内置教务登录浏览器、20 页 PDF 渲染与系统日历同步）。
 
 ## 核心特性
 
@@ -31,4 +31,4 @@ streamlit run streamlit_app.py
 - `index.html` / `styles.css` / `engine.js` / `app.js` / `manifest.json`：课小助 v3.9.2 前端核心代码（可直接通过 GitHub Pages 运行）
 - `streamlit_app.py` / `requirements.txt`：Python Streamlit 封装入口
 - `android_source.zip`：Android 原生工程源码（已剔除签名密钥与编译产物）
-- `kexiaozhu_v3.9.2_apk.zip（解压即得 课小助_v3.9.2.apk）`：已签名的 Android 安装包
+- `课小助_v3.9.2.apk`：已签名的 Android 安装包
