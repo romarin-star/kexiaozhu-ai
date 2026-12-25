@@ -1,6 +1,6 @@
 <div align="center">
 
-# 课小助（ClassNote AI · v3.9.2）
+# 课小助（ClassNote AI · v4.0.0）
 
 **《基于 AI 的校园生活效率工具开发》课程项目完整实现**
 
@@ -10,9 +10,9 @@
 [![Python](https://img.shields.io/badge/Python-3.10+-3776AB?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
 [![Streamlit](https://img.shields.io/badge/Streamlit-Cloud%20Ready-FF4B4B?style=flat-square&logo=streamlit&logoColor=white)](#方式二streamlit-云端或本地运行)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.115+-009688?style=flat-square&logo=fastapi&logoColor=white)](#方式三fastapi-本地后端运行)
-[![Android APK](https://img.shields.io/badge/Android-v3.9.2%20APK-3DDC84?style=flat-square&logo=android&logoColor=white)](./课小助_v3.9.2.apk)
+[![Android APK](https://img.shields.io/badge/Android-v4.0.0%20APK-3DDC84?style=flat-square&logo=android&logoColor=white)](./课小助_v4.0.0.apk)
 
-[🌐 在线体验](https://romarin-star.github.io/kexiaozhu-ai/) · [🎬 演示视频](./课小助_演示视频.mp4) · [📱 下载安卓 APK（v3.9.2）](./课小助_v3.9.2.apk) · [🚀 快速开始](#快速开始) · [🏗️ 技术架构](#技术架构)
+[🌐 在线体验](https://romarin-star.github.io/kexiaozhu-ai/) · [🎬 演示视频](./课小助_演示视频.mp4) · [📱 下载安卓 APK（v4.0.0）](./课小助_v4.0.0.apk) · [🚀 快速开始](#快速开始) · [🏗️ 技术架构](#技术架构)
 
 </div>
 
@@ -44,12 +44,11 @@
 
 ---
 
-## 核心特性（v3.9.2）
+## 核心特性（v4.0.0）
 
-### 1. 多渠道 AI 识课 + 100% 离线教务 HTML 解析
-- **多模态 AI 导入**：支持 OpenAI 兼容视觉/文本大模型 API（通义千问 VL、智谱 GLM-4V、DeepSeek、Kimi、GPT-4o 等）解析截图、多页 PDF（最多 20 页分批识别）与文本通知。
-- **确定性三路径 HTML 坐标提取器**：支持正方 `td[id="w-p"]`、通用横向 2D `rowspan/colspan`、手机端正方「列表」垂直三列表，无 API 也能准确离线导入并自动清洗教学班、学分等冗余字段。
-- **免 Key 本地中文智能引擎兜底**：未配置云端 API Key 时亦可完成日程简报、课表问答与复杂周次文本解析，开箱即用。
+### 1. 可执行操作的校园 AI Agent（在线大模型 & 免 Key 离线双模式）
+- **一句话自动操作课表与倒计时**：支持多轮对话记忆，可直接对 AI 下达指令自动完成——添加/删除考试与 DDL 倒计时（自动跨年推算相对日期并分类）、一句话加课/改教室/删课、设置放假停课与调休补课、切换深色模式/提醒提前时间/语气，并附带执行回执卡片。
+- **多渠道 AI 识课 + 100% 离线教务 HTML 解析**：支持 OpenAI 兼容视觉/文本大模型 API 解析截图与最多 20 页 PDF，同时内置确定性三路径 HTML 坐标提取器（正方 `td[id="w-p"]`、通用 2D `rowspan/colspan`、手机端正方「列表」垂直三列表），无 API 也能准确离线导入。
 
 ### 2. 面向移动端优化的周课表排版
 - **暖纸极简无衬线风格**：支持浅色 / 深色 / 跟随系统模式，8 套莫兰迪柔和配色，支持「周一至五」与「全周」切换。
@@ -58,10 +57,11 @@
 
 ### 3. 主动式课前提醒 & 原生安卓系统级联动
 - **标准 `.ics` 导出与 JSON 备份**：一键导出通用日历文件与不含 API Key 的安全 JSON 课表备份。
-- **独立安卓安装包（[课小助_v3.9.2.apk](./课小助_v3.9.2.apk)）**：无需 Android Studio / Gradle，通过原生 Java Bridge 实现：
+- **独立安卓安装包（[课小助_v4.0.0.apk](./课小助_v4.0.0.apk)）**：无需 Android Studio / Gradle，通过原生 Java Bridge 实现：
+  - **vivo OriginOS 5/6 原子岛 + 状态栏胶囊双协议**（`VivoIslandHelper` 遵循 vivo 官方 `doc/896` 规范，注入 `notification.superx.island` 与 `notification.superx.capsule`）+ **Android 16 原生 Live Updates 实况通知**
   - 桌面 **4×2 可滚动 `ListView` 小组件**（`TodayWidgetProvider` / `TodayWidgetService`）
   - **内置教务登录浏览器**（`EduBrowserOverlay`），登录后一键抓取课表 HTML
-  - **系统实况倒计时通知**、未来 14 天后台精准闹钟（`AlarmManager` + 开机自启恢复）与**系统日历一键同步**
+  - 未来 14 天后台精准闹钟（`AlarmManager` + 开机自启恢复，闹钟到点自动点亮实况/原子岛）与**系统日历一键同步**
   - 原生 `HttpURLConnection` 异步代理，无跨域直连各大模型 API，并支持 20 页 PDF 渲染
 
 ---

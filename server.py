@@ -185,16 +185,15 @@ def root_web_asset(asset_name: str) -> FileResponse:
 
 @app.get("/download/apk")
 def download_apk() -> FileResponse:
-    apk_path = BASE_DIR / "课小助_v3.9.2.apk"
-    if not apk_path.exists():
-        apk_path = BASE_DIR / "课小助.apk"
-    if not apk_path.exists():
-        raise HTTPException(status_code=404, detail="APK 尚未构建")
-    return FileResponse(
-        apk_path,
-        media_type="application/vnd.android.package-archive",
-        filename=apk_path.name,
-    )
+    for fname in ("课小助_v4.0.0.apk", "课小助_v3.9.2.apk", "课小助.apk"):
+        apk_path = BASE_DIR / fname
+        if apk_path.exists():
+            return FileResponse(
+                apk_path,
+                media_type="application/vnd.android.package-archive",
+                filename=apk_path.name,
+            )
+    raise HTTPException(status_code=404, detail="APK 尚未构建")
 
 
 @app.get("/api/state")

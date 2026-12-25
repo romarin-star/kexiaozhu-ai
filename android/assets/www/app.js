@@ -33,9 +33,10 @@ let toastTimer = null;
 let chatHistory = [
   {
     role: "assistant",
-    content: "你好，我是课小助。可以帮你整理今日日程、查询上课周次与教室，或规划空闲自习时间。",
+    content: "你好，我是课小助。除了查课与规划自习，我还可以直接帮你执行操作：比如「1月5号操作系统期末考在N2501，帮我加倒计时」「把软件工程教室改成N2402」「1月1日放假停课」或「切换深色模式」。",
     source: "课小助",
     apiError: null,
+    actions: [],
   },
 ];
 
@@ -1085,24 +1086,38 @@ async function sendChatMessage(question) {
   const q = question.trim();
   if (!q || isChatSending) return;
   isChatSending = true;
+  const recentHistory = chatHistory.slice(-8).map((m) => ({ role: m.role, content: m.content }));
   chatHistory.push({ role: "user", content: q });
   renderAI();
   scrollChatToBottom();
 
   try {
-    const res = await window.ClassEngine.chat(q);
+    const res = await window.ClassEngine.chat(q, recentHistory);
     chatHistory.push({
       role: "assistant",
       content: res.answer,
       source: res.source,
       apiError: res.apiError || null,
+      actions: Array.isArray(res.actions) ? res.actions : [],
     });
+    if (res.stateChanged && res.state) {
+      appState = res.state;
+      applyTheme(appState.settings.theme);
+      renderToday();
+      renderWeek();
+      renderSettings();
+      const okActs = (res.actions || []).filter((a) => a.ok);
+      if (okActs.length) {
+        showToast("AI 已自动完成操作", okActs.map((a) => a.label).slice(0, 2).join(" · "), ICONS.sparkle);
+      }
+    }
   } catch (err) {
     chatHistory.push({
       role: "assistant",
       content: "暂时无法完成回复，请检查网络连接或 AI 服务设置。",
       source: "课小助",
       apiError: String(err.message || err),
+      actions: [],
     });
   } finally {
     isChatSending = false;
@@ -1140,19 +1155,33 @@ function renderAI() {
   `;
 
   if (aiMode === "chat") {
-    const quickPrompts = ["生成今日日程简报", "这周哪几天有早课？", "帮我规划本周自习时间", "明天有哪些课？"];
+    const quickPrompts = [
+      "生成今日日程简报",
+      "1月5号操作系统期末考在N2501，帮我加倒计时",
+      "查一下近期考试和 DDL",
+      "帮我规划本周自习时间",
+    ];
     const chipsHtml = quickPrompts.map((q) => `<button class="prompt-chip" data-q="${esc(q)}" type="button">${esc(q)}</button>`).join("");
 
     const threadHtml = chatHistory
       .map((m) => {
         if (m.role === "user") return `<div class="msg-user">${esc(m.content)}</div>`;
         const errBlock = m.apiError ? `<div class="msg-error-box">${esc(m.apiError)}</div>` : "";
+        const actionsBlock = Array.isArray(m.actions) && m.actions.length
+          ? `<div class="ai-action-list">${m.actions
+              .map(
+                (a) =>
+                  `<div class="ai-action-chip ${a.ok ? "ok" : "warn"}"><span>${a.ok ? "✓" : "!"}</span><div><strong>${esc(a.label)}</strong>${a.detail ? `<span>${esc(a.detail)}</span>` : ""}</div></div>`
+              )
+              .join("")}</div>`
+          : "";
         return `
           <div class="msg-ai">
             <div class="msg-ai-avatar">${ICONS.sparkle}</div>
             <div class="msg-ai-body">
               ${errBlock}
               ${renderMiniMarkdown(m.content)}
+              ${actionsBlock}
               <div class="msg-source">${esc(m.source || "课小助")}</div>
             </div>
           </div>
@@ -1161,7 +1190,7 @@ function renderAI() {
       .join("");
 
     const thinkingHtml = isChatSending
-      ? `<div class="msg-ai"><div class="msg-ai-avatar">${ICONS.sparkle}</div><div class="msg-ai-body"><p style="color:var(--ink-muted);">正在思考…</p></div></div>`
+      ? `<div class="msg-ai"><div class="msg-ai-avatar">${ICONS.sparkle}</div><div class="msg-ai-body"><p style="color:var(--ink-muted);">正在思考并执行…</p></div></div>`
       : "";
 
     el.innerHTML = `
@@ -1169,15 +1198,15 @@ function renderAI() {
       <div class="ai-scroll-body" id="aiScrollBody">
         <div class="ai-hero">
           <div class="claude-mark">${ICONS.sparkle}</div>
-          <div class="ai-hero-title">今天想规划哪门课？</div>
-          <div class="ai-hero-sub">结合你的周次课表与作息时间给出建议</div>
+          <div class="ai-hero-title">今天想让我帮你做什么？</div>
+          <div class="ai-hero-sub">支持自动填考试倒计时、改教室、设调休与日程规划</div>
         </div>
         <div class="prompt-chips">${chipsHtml}</div>
         <div class="chat-thread">${threadHtml}${thinkingHtml}</div>
       </div>
       <div class="composer-dock">
         <form class="composer-box" id="chatComposer">
-          <input class="composer-input" id="chatInput" placeholder="输入问题，例如：帮我安排今晚复习计划" autocomplete="off" ${isChatSending ? "disabled" : ""} />
+          <input class="composer-input" id="chatInput" placeholder="例如：1月5号高数期末考在N2304，帮我加倒计时" autocomplete="off" ${isChatSending ? "disabled" : ""} />
           <button class="send-btn" type="submit" aria-label="发送" ${isChatSending ? "disabled" : ""}>${ICONS.send}</button>
         </form>
       </div>
@@ -1450,6 +1479,18 @@ function renderSettings() {
                </div>`
             : ""
         }
+        ${
+          sys.isVivo
+            ? `<div class="perm-row">
+                 <div><div class="row-label">vivo 原子岛协议</div><div class="row-sub">${
+                   sys.vivoIslandSupported
+                     ? "已接入 OriginOS 原子岛 + 状态栏胶囊"
+                     : "已内置官方 superx 协议（未上架白名单前自动走 Android 16 实况/日历联动）"
+                 }</div></div>
+                 <span class="perm-badge ${sys.vivoIslandSupported ? "ok" : "need"}">${sys.vivoIslandSupported ? "已激活" : "待白名单"}</span>
+               </div>`
+            : ""
+        }
         <div class="perm-row">
           <div><div class="row-label">精准闹钟权限</div><div class="row-sub">保障课前到点准时提醒</div></div>
           <button class="perm-badge ${sys.exactAlarmOk ? "ok" : "need"}" id="permAlarmBtn" type="button">${sys.exactAlarmOk ? "已开启" : "去开启"}</button>
@@ -1457,6 +1498,9 @@ function renderSettings() {
         <div class="perm-row">
           <div><div class="row-label">系统日历权限</div><div class="row-sub">写入手机自带日历，自动联动系统原子岛提醒</div></div>
           <button class="perm-badge ${sys.calOk ? "ok" : "need"}" id="permCalBtn" type="button">${sys.calOk ? "已开启" : "去开启"}</button>
+        </div>
+        <div class="quick-row" style="margin-top:10px;">
+          <button class="subtle-btn" id="previewIslandBtn" type="button">${ICONS.bell} 发送实况 / 原子岛预览</button>
         </div>
       </div>
     `
@@ -1611,6 +1655,27 @@ function renderSettings() {
     document.getElementById("permPromotedBtn")?.addEventListener("click", () => window.AndroidBridge.requestPromotedNotificationPermission());
     document.getElementById("permAlarmBtn")?.addEventListener("click", () => window.AndroidBridge.requestExactAlarmPermission());
     document.getElementById("permCalBtn")?.addEventListener("click", () => window.AndroidBridge.requestCalendarPermission());
+    document.getElementById("previewIslandBtn")?.addEventListener("click", () => {
+      if (!window.AndroidBridge?.previewLiveIsland) return;
+      const focusCourse = appState?.focus?.course;
+      const cName = focusCourse ? focusCourse.name.replace(/[■☆].*$/, "").trim() : "操作系统原理";
+      const cSub = focusCourse?.location ? `${focusCourse.location} · 15分钟后开课` : "安宁校区 N2501 · 15分钟后开课";
+      try {
+        const res = JSON.parse(window.AndroidBridge.previewLiveIsland(cName, cSub, "15分") || "{}");
+        if (res.ok) {
+          const tip = res.vivoIslandSupported
+            ? "已按 vivo 原子岛协议推送，请查看状态栏与锁屏"
+            : res.promotable
+            ? "已触发 Android 16 原生实况通知（请确认系统实况开关已开启）"
+            : "已发送实况倒计时通知（vivo 原子岛白名单生效前将自动展示在通知栏）";
+          showToast("实况通知已发出", tip, ICONS.bell);
+        } else {
+          showToast("发送失败", res.error || "请先开启通知权限", ICONS.bell);
+        }
+      } catch (err) {
+        showToast("发送失败", err.message, ICONS.bell);
+      }
+    });
   }
 
   document.getElementById("savePrefBtn").addEventListener("click", async () => {

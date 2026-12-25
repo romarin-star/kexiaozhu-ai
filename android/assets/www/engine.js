@@ -1376,8 +1376,494 @@ window.ClassEngine = (function () {
     };
   }
 
-  async function chat(question) {
+  /* ==========================================================================
+     AI Agent 工具执行引擎（支持在线大模型 & 免 Key 本地离线自动操作）
+     ========================================================================== */
+  function formatYmd(d) {
+    const pad = (n) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  }
+
+  function parseNaturalDateCN(text, refDate = new Date()) {
+    const raw = String(text || "");
+    const base = new Date(refDate.getFullYear(), refDate.getMonth(), refDate.getDate());
+    const wdMap = { "一": 1, "二": 2, "三": 3, "四": 4, "五": 5, "六": 6, "日": 7, "天": 7 };
+
+    // 1. 完整年月日：2027-01-05 / 2027/1/5 / 2027年1月5日
+    let m = raw.match(/(20\d{2})\s*[-/.年]\s*(\d{1,2})\s*[-/.月]\s*(\d{1,2})\s*[日号]?/);
+    if (m) {
+      const dt = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+      if (!Number.isNaN(dt.getTime())) return { ymd: formatYmd(dt), matched: m[0] };
+    }
+
+    // 2. 月日：1月5日 / 1月5号 / 01-05 / 1.5
+    m = raw.match(/(?:^|[^\d])(\d{1,2})\s*月\s*(\d{1,2})\s*[日号]?/);
+    if (!m) m = raw.match(/(?:^|[^\d])(\d{1,2})\s*[-/]\s*(\d{1,2})(?!\d)/);
+    if (m) {
+      const mo = Number(m[1]);
+      const da = Number(m[2]);
+      if (mo >= 1 && mo <= 12 && da >= 1 && da <= 31) {
+        let yr = base.getFullYear();
+        let dt = new Date(yr, mo - 1, da);
+        // 若该日期比今天早超过 15 天（如 12 月提 1 月考试），自动顺延到下一年
+        if (dt.getTime() < base.getTime() - 15 * 86400000) {
+          dt = new Date(yr + 1, mo - 1, da);
+        }
+        return { ymd: formatYmd(dt), matched: m[0].trim() };
+      }
+    }
+
+    // 3. 相对天数：N天后 / 大后天 / 后天 / 明天 / 今天
+    m = raw.match(/(\d{1,2})\s*天后/);
+    if (m) {
+      const dt = new Date(base.getTime() + Number(m[1]) * 86400000);
+      return { ymd: formatYmd(dt), matched: m[0] };
+    }
+    if (/大后天/.test(raw)) return { ymd: formatYmd(new Date(base.getTime() + 3 * 86400000)), matched: "大后天" };
+    if (/后天/.test(raw)) return { ymd: formatYmd(new Date(base.getTime() + 2 * 86400000)), matched: "后天" };
+    if (/明天|明日/.test(raw)) return { ymd: formatYmd(new Date(base.getTime() + 1 * 86400000)), matched: "明天" };
+    if (/今天|今日/.test(raw)) return { ymd: formatYmd(base), matched: "今天" };
+
+    // 4. 下下周X / 下周X / 这周X / 本周X / 周X
+    m = raw.match(/(下下周|下周|这周|本周|星期|周)\s*([一二三四五六日天])/);
+    if (m) {
+      const prefix = m[1];
+      const targetWd = wdMap[m[2]];
+      const curWd = base.getDay() === 0 ? 7 : base.getDay();
+      let delta = targetWd - curWd;
+      if (prefix === "下下周") delta += 14;
+      else if (prefix === "下周") delta += 7;
+      else if (prefix === "周" || prefix === "星期") {
+        if (delta < 0) delta += 7;
+      }
+      const dt = new Date(base.getTime() + delta * 86400000);
+      return { ymd: formatYmd(dt), matched: m[0] };
+    }
+
+    return null;
+  }
+
+  function inferExamTypeCN(text) {
+    if (/作业|DDL|ddl|截止|提交|报告|实验|论文|任务/.test(text)) return "作业DDL";
+    if (/答辩|汇报|展示|演讲|pre/i.test(text)) return "答辩";
+    return "考试";
+  }
+
+  function executeAiActions(actionList) {
+    const results = [];
+    let stateChanged = false;
+    if (!Array.isArray(actionList) || !actionList.length) {
+      return { results, stateChanged };
+    }
+
+    for (const act of actionList.slice(0, 12)) {
+      if (!act || typeof act !== "object") continue;
+      const type = String(act.type || "").trim();
+
+      if (type === "create_exam") {
+        const title = String(act.title || "").trim();
+        let date = String(act.date || "").trim();
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+          const parsedD = parseNaturalDateCN(date || title);
+          if (parsedD) date = parsedD.ymd;
+        }
+        if (!title || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+          results.push({ ok: false, label: "未能添加倒计时", detail: "缺少明确的事项名称或日期" });
+          continue;
+        }
+        const examType = ["考试", "作业DDL", "答辩"].includes(act.exam_type)
+          ? act.exam_type
+          : inferExamTypeCN(title + " " + String(act.exam_type || ""));
+        const location = String(act.location || "").trim();
+        const exams = loadExams();
+        const exists = exams.find((x) => x.title === title && x.date === date);
+        if (exists) {
+          if (location && !exists.location) {
+            exists.location = location;
+            saveExams(exams);
+            stateChanged = true;
+            results.push({ ok: true, label: `已更新${examType}倒计时`, detail: `${title} · ${date} · ${location}` });
+          } else {
+            results.push({ ok: true, label: `已存在相同倒计时`, detail: `${title} · ${date}` });
+          }
+          continue;
+        }
+        exams.push({
+          id: "ex-" + Math.random().toString(36).slice(2, 8),
+          title,
+          date,
+          location,
+          type: examType,
+        });
+        saveExams(exams);
+        stateChanged = true;
+        results.push({
+          ok: true,
+          label: `已添加${examType}倒计时`,
+          detail: `${title} · ${date}${location ? ` · ${location}` : ""}`,
+        });
+        continue;
+      }
+
+      if (type === "delete_exam") {
+        const id = String(act.id || "").trim();
+        const title = String(act.title || "").trim();
+        const exams = loadExams();
+        const before = exams.length;
+        const next = exams.filter((x) => {
+          if (id && x.id === id) return false;
+          if (title && (x.title === title || x.title.includes(title) || title.includes(x.title))) return false;
+          return true;
+        });
+        if (next.length < before) {
+          saveExams(next);
+          stateChanged = true;
+          results.push({ ok: true, label: "已删除倒计时", detail: `移除 ${before - next.length} 条记录` });
+        } else {
+          results.push({ ok: false, label: "未找到对应倒计时", detail: title || id || "无匹配项" });
+        }
+        continue;
+      }
+
+      if (type === "create_course") {
+        const name = String(act.name || "").trim();
+        const weekday = Number(act.weekday);
+        const sp = Number(act.start_period);
+        const ep = Number(act.end_period || sp);
+        if (!name || !(weekday >= 1 && weekday <= 7) || !(sp >= 1 && sp <= 12) || ep < sp) {
+          results.push({ ok: false, label: "未能添加课程", detail: name || "星期或节次不完整" });
+          continue;
+        }
+        const weeks = Array.isArray(act.weeks) && act.weeks.length
+          ? normalizeWeeks(act.weeks)
+          : parseWeeksExpression(String(act.weeks || "1-16周"));
+        const courses = loadCourses();
+        const item = normalizeCourse(
+          {
+            id: newId(),
+            name,
+            teacher: String(act.teacher || "").trim(),
+            location: String(act.location || "").trim(),
+            weekday,
+            start_period: sp,
+            end_period: Math.min(12, ep),
+            weeks,
+            notes: String(act.notes || "").trim(),
+          },
+          courses.length
+        );
+        const conflicts = detectConflicts(courses, item);
+        if (conflicts.length) {
+          results.push({
+            ok: false,
+            label: `加课冲突：${name}`,
+            detail: `与《${conflicts[0].name}》在重叠周次时间冲突`,
+          });
+          continue;
+        }
+        courses.push(item);
+        saveCourses(courses);
+        stateChanged = true;
+        results.push({
+          ok: true,
+          label: `已添加课程：${item.name}`,
+          detail: `${WEEKDAYS[item.weekday - 1]} 第${item.start_period}-${item.end_period}节${item.location ? ` · ${item.location}` : ""}`,
+        });
+        continue;
+      }
+
+      if (type === "update_course") {
+        const courses = loadCourses();
+        const id = String(act.id || "").trim();
+        const matchName = String(act.match_name || act.name || "").trim();
+        const matchWd = act.match_weekday ? Number(act.match_weekday) : null;
+        const targets = courses.filter((c) => {
+          if (id) return c.id === id;
+          if (!matchName) return false;
+          const nameOk = c.name.includes(matchName) || matchName.includes(c.name.replace(/[■☆].*$/, "").trim());
+          const wdOk = !matchWd || Number(c.weekday) === matchWd;
+          return nameOk && wdOk;
+        });
+        if (!targets.length) {
+          results.push({ ok: false, label: "未找到要修改的课程", detail: matchName || id });
+          continue;
+        }
+        let updatedCount = 0;
+        for (const t of targets) {
+          const idx = courses.findIndex((c) => c.id === t.id);
+          if (idx < 0) continue;
+          const nextObj = { ...t };
+          if (act.new_name) nextObj.name = String(act.new_name).trim();
+          if (act.location !== undefined) nextObj.location = String(act.location).trim();
+          if (act.teacher !== undefined) nextObj.teacher = String(act.teacher).trim();
+          if (act.notes !== undefined) nextObj.notes = String(act.notes).trim();
+          if (act.weekday) nextObj.weekday = Math.max(1, Math.min(7, Number(act.weekday)));
+          if (act.start_period) nextObj.start_period = Math.max(1, Math.min(12, Number(act.start_period)));
+          if (act.end_period) nextObj.end_period = Math.max(nextObj.start_period, Math.min(12, Number(act.end_period)));
+          if (act.weeks) nextObj.weeks = Array.isArray(act.weeks) ? normalizeWeeks(act.weeks) : parseWeeksExpression(String(act.weeks));
+          const normalized = normalizeCourse(nextObj, idx);
+          if (detectConflicts(courses, normalized, t.id).length) continue;
+          courses[idx] = normalized;
+          updatedCount++;
+        }
+        if (updatedCount > 0) {
+          saveCourses(courses);
+          stateChanged = true;
+          results.push({
+            ok: true,
+            label: `已更新 ${updatedCount} 条课程`,
+            detail: `${matchName || targets[0].name}${act.location ? ` → ${act.location}` : ""}`,
+          });
+        } else {
+          results.push({ ok: false, label: "课程更新失败", detail: "新时间与已有课程冲突" });
+        }
+        continue;
+      }
+
+      if (type === "delete_course") {
+        const courses = loadCourses();
+        const id = String(act.id || "").trim();
+        const matchName = String(act.match_name || act.name || "").trim();
+        const matchWd = act.weekday ? Number(act.weekday) : null;
+        const before = courses.length;
+        const next = courses.filter((c) => {
+          if (id) return c.id !== id;
+          if (!matchName) return true;
+          const nameOk = c.name.includes(matchName);
+          const wdOk = !matchWd || Number(c.weekday) === matchWd;
+          return !(nameOk && wdOk);
+        });
+        if (next.length < before) {
+          saveCourses(next);
+          stateChanged = true;
+          results.push({ ok: true, label: "已删除课程", detail: `移除 ${before - next.length} 条匹配课程` });
+        } else {
+          results.push({ ok: false, label: "未找到要删除的课程", detail: matchName || id });
+        }
+        continue;
+      }
+
+      if (type === "add_override") {
+        let date = String(act.date || "").trim();
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+          const parsedD = parseNaturalDateCN(date);
+          if (parsedD) date = parsedD.ymd;
+        }
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+          results.push({ ok: false, label: "未能设置调休/停课", detail: "请提供明确日期" });
+          continue;
+        }
+        const mode = act.mode === "makeup" ? "makeup" : "holiday";
+        const fromWeekday = mode === "makeup" ? Math.max(1, Math.min(7, Number(act.fromWeekday || 1))) : undefined;
+        const label = String(act.label || (mode === "holiday" ? "放假停课" : `调休按${WEEKDAYS[fromWeekday - 1]}上课`)).trim();
+        const settings = loadSettings();
+        const list = (settings.schedule_overrides || []).filter((x) => x.date !== date);
+        const entry = { date, mode, label };
+        if (fromWeekday) entry.fromWeekday = fromWeekday;
+        list.push(entry);
+        list.sort((a, b) => a.date.localeCompare(b.date));
+        saveSettings({ ...settings, schedule_overrides: list });
+        stateChanged = true;
+        results.push({ ok: true, label: `已添加调休规则`, detail: `${date} · ${label}` });
+        continue;
+      }
+
+      if (type === "delete_override") {
+        const date = String(act.date || "").trim();
+        const settings = loadSettings();
+        const oldList = settings.schedule_overrides || [];
+        const nextList = oldList.filter((x) => x.date !== date);
+        if (nextList.length < oldList.length) {
+          saveSettings({ ...settings, schedule_overrides: nextList });
+          stateChanged = true;
+          results.push({ ok: true, label: "已移除调休规则", detail: date });
+        } else {
+          results.push({ ok: false, label: "未找到该日期调休规则", detail: date });
+        }
+        continue;
+      }
+
+      if (type === "update_settings") {
+        const settings = loadSettings();
+        const changes = [];
+        const next = { ...settings };
+        if (act.remind_minutes !== undefined) {
+          const rm = Math.max(5, Math.min(60, Number(act.remind_minutes)));
+          if (!Number.isNaN(rm)) {
+            next.remind_minutes = rm;
+            changes.push(`课前提前 ${rm} 分钟提醒`);
+          }
+        }
+        if (act.persona && PERSONA_PROMPTS[act.persona]) {
+          next.persona = act.persona;
+          changes.push(`语气切换为「${act.persona}」`);
+        }
+        if (["auto", "light", "dark"].includes(act.theme)) {
+          next.theme = act.theme;
+          changes.push(`主题切换为${act.theme === "dark" ? "深色" : act.theme === "light" ? "浅色" : "跟随系统"}`);
+        }
+        if (typeof act.show_weekend === "boolean") {
+          next.show_weekend = act.show_weekend;
+          changes.push(act.show_weekend ? "开启周末课表" : "隐藏周末课表");
+        }
+        if (typeof act.enable_live_notification === "boolean") {
+          next.enable_live_notification = act.enable_live_notification;
+          changes.push(act.enable_live_notification ? "开启实况/原子岛通知" : "关闭实况/原子岛通知");
+        }
+        if (typeof act.enable_sound === "boolean") {
+          next.enable_sound = act.enable_sound;
+          changes.push(act.enable_sound ? "开启提醒音效" : "关闭提醒音效");
+        }
+        if (changes.length) {
+          saveSettings(next);
+          heroAiCache = { key: "", data: null };
+          stateChanged = true;
+          results.push({ ok: true, label: "已更新设置", detail: changes.join("、") });
+        }
+      }
+    }
+
+    return { results, stateChanged };
+  }
+
+  function tryLocalAiActions(q, courses, exams, settings, nowDate) {
+    const actions = [];
+
+    // 1. 删除考试/DDL 倒计时
+    if (/(删除|删掉|移除|取消|清空).*(倒计时|考试|DDL|ddl|作业|答辩)/.test(q) || /(倒计时|考试|DDL|ddl).*(删掉|删除|移除|取消)/.test(q)) {
+      const delKw = q
+        .replace(/(请|帮我|给我|把|那个|这条|这个)?(删除|删掉|移除|取消|清空)/g, " ")
+        .replace(/(的)?(考试|期末考|期中考|作业|DDL|ddl|答辩|倒计时)/g, " ")
+        .replace(/[，,。.！!？?\s]+/g, "")
+        .trim();
+      const matchedExam = exams.find(
+        (ex) =>
+          q.includes(ex.title) ||
+          (delKw.length >= 2 && (ex.title.includes(delKw) || delKw.includes(ex.title))) ||
+          ex.title.split(/\s+/).some((w) => w.length >= 2 && q.includes(w))
+      );
+      if (matchedExam) {
+        actions.push({ type: "delete_exam", id: matchedExam.id, title: matchedExam.title });
+        return { actions, reply: `好的，已为你移除「${matchedExam.title}」的倒计时记录。` };
+      }
+    }
+
+    // 2. 自动添加一条或多条考试 / DDL / 答辩倒计时
+    const hasExamIntent = /(考试|期末|期中|随堂测|测验|DDL|ddl|大作业|作业|实验报告|报告|论文|答辩|汇报|倒计时|截止|提交)/.test(q);
+    const isQueryOnly = /^(查|看|有哪|还有哪|列出|最近有什|近期有什|什么时候考|几号考)/.test(q.trim()) && !/(帮我|添加|加入|记|填|设|新增|创建)/.test(q);
+    if (hasExamIntent && !isQueryOnly) {
+      const segments = q
+        .split(/[\n；;]+|(?=[,，]\s*(?:\d{1,2}月|\d{4}-|明天|后天|大后天|下周|本周|这周|周[一二三四五六日天]))/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      for (const seg of segments) {
+        const dInfo = parseNaturalDateCN(seg, nowDate);
+        if (!dInfo) continue;
+        let loc = "";
+        const locMatch = seg.match(/(?:在|地点[:：]?|教室[:：]?|考场[:：]?)([A-Za-z0-9\u4e00-\u9fa5\-]{2,18})/);
+        if (locMatch && !/^(帮我|添加|记|填|提交|交|考)/.test(locMatch[1])) {
+          loc = locMatch[1].replace(/[，,。.！!？?].*$/, "").trim();
+        }
+        let title = seg
+          .replace(dInfo.matched, " ")
+          .replace(/(?:在|地点[:：]?|教室[:：]?|考场[:：]?)[A-Za-z0-9\u4e00-\u9fa5\-]{2,18}/g, " ")
+          .replace(/(请|帮我|给我|帮忙|麻烦|自动)?(添加|加入|加上|填入|填写|记上|记一下|记录|设置|新建|新增|创建|加)(一个|个|一条)?(考试|作业|DDL|ddl)?(倒计时)?[:：]?/g, " ")
+          .replace(/(帮我|给我|帮忙|麻烦|自动)?(考试|作业|DDL|ddl)?倒计时[:：]?/g, " ")
+          .replace(/(上午|下午|晚上|早八|早上|中午|前|之前|截止|要交|需要交|提交|有|考场|地点|提醒我)/g, " ")
+          .replace(/[，,。.！!？?：:、]+/g, " ")
+          .replace(/\s+/g, " ")
+          .trim();
+        if (!title) title = inferExamTypeCN(seg) === "作业DDL" ? "课程作业 DDL" : "期末考试";
+        actions.push({
+          type: "create_exam",
+          title: title.slice(0, 28),
+          date: dInfo.ymd,
+          exam_type: inferExamTypeCN(seg),
+          location: loc,
+        });
+      }
+      if (actions.length) {
+        return {
+          actions,
+          reply: `已为你自动识别并写入 **${actions.length} 条** 考试/DDL 倒计时，首页「考试与 DDL 倒计时」区域已实时更新。`,
+        };
+      }
+    }
+
+    // 3. 放假停课 / 调休补课
+    const dOverride = parseNaturalDateCN(q, nowDate);
+    if (dOverride && /(放假|停课|调休|补课)/.test(q)) {
+      const wdMap = { "一": 1, "二": 2, "三": 3, "四": 4, "五": 5, "六": 6, "日": 7, "天": 7 };
+      const makeupMatch = q.match(/(?:按|上|补|调成)周([一二三四五六日天])/);
+      if (makeupMatch) {
+        const fw = wdMap[makeupMatch[1]];
+        actions.push({
+          type: "add_override",
+          date: dOverride.ymd,
+          mode: "makeup",
+          fromWeekday: fw,
+          label: `调休按${WEEKDAYS[fw - 1]}上课`,
+        });
+        return { actions, reply: `已设置 **${dOverride.ymd}** 调休按 **${WEEKDAYS[fw - 1]}** 课表上课。` };
+      }
+      actions.push({ type: "add_override", date: dOverride.ymd, mode: "holiday", label: "放假停课" });
+      return { actions, reply: `已将 **${dOverride.ymd}** 设为放假停课，当日课程与提醒将自动跳过。` };
+    }
+
+    // 4. 修改教室（如“把软件工程教室改成 N2402”）
+    const roomChange = q.match(/把(.{2,18}?)(?:的)?(?:教室|地点|上课地点)(?:改|换|调)(?:成|为|到)\s*([A-Za-z0-9\u4e00-\u9fa5\-]{2,20})/);
+    if (roomChange) {
+      const wdMap = { "一": 1, "二": 2, "三": 3, "四": 4, "五": 5, "六": 6, "日": 7, "天": 7 };
+      let cname = roomChange[1].trim();
+      let wd = null;
+      const wdHit = cname.match(/周([一二三四五六日天])/);
+      if (wdHit) {
+        wd = wdMap[wdHit[1]];
+        cname = cname.replace(wdHit[0], "").replace(/的$/, "").trim();
+      }
+      actions.push({ type: "update_course", match_name: cname, match_weekday: wd, location: roomChange[2].trim() });
+      return { actions, reply: `已尝试将《${cname}》的上课教室更新为 **${roomChange[2].trim()}**。` };
+    }
+
+    // 5. 快捷修改 App 设置
+    const settingPatch = { type: "update_settings" };
+    let hasSetting = false;
+    const minMatch = q.match(/提前\s*(\d{1,2})\s*分钟/);
+    if (minMatch) { settingPatch.remind_minutes = Number(minMatch[1]); hasSetting = true; }
+    if (/(深色模式|暗黑模式|夜间模式)/.test(q)) { settingPatch.theme = "dark"; hasSetting = true; }
+    else if (/(浅色模式|亮色模式|日间模式)/.test(q)) { settingPatch.theme = "light"; hasSetting = true; }
+    else if (/跟随系统/.test(q)) { settingPatch.theme = "auto"; hasSetting = true; }
+    for (const p of Object.keys(PERSONA_PROMPTS)) {
+      if (q.includes(p)) { settingPatch.persona = p; hasSetting = true; break; }
+    }
+    if (/(开启|打开|显示).*(周末)/.test(q)) { settingPatch.show_weekend = true; hasSetting = true; }
+    else if (/(关闭|隐藏).*(周末)/.test(q)) { settingPatch.show_weekend = false; hasSetting = true; }
+    if (hasSetting) {
+      actions.push(settingPatch);
+      return { actions, reply: "已按你的要求更新应用设置。" };
+    }
+
+    return null;
+  }
+
+  function extractActionsFromLlmReply(rawContent) {
+    const text = String(rawContent || "");
+    const match = text.match(/<actions>\s*([\s\S]*?)\s*<\/actions>/i);
+    if (!match) return { cleanText: text.trim(), actions: [] };
+    const cleanText = text.replace(match[0], "").trim();
+    let jsonStr = match[1].trim().replace(/^```(?:json)?/i, "").replace(/```$/i, "").trim();
+    try {
+      const parsed = JSON.parse(jsonStr);
+      const arr = Array.isArray(parsed) ? parsed : [parsed];
+      return { cleanText, actions: arr };
+    } catch (_) {
+      return { cleanText, actions: [] };
+    }
+  }
+
+  async function chat(question, history = []) {
     const courses = loadCourses();
+    const exams = loadExams();
     const settings = loadSettings();
     const periodTimes = settings.period_times || DEFAULT_PERIOD_TIMES;
     const now = getRealNow();
@@ -1386,9 +1872,18 @@ window.ClassEngine = (function () {
     const dayCourses = getDayCourses(courses, now.weekday, currentWeek);
 
     if (isApiReady(settings)) {
+      const todayYmd = formatYmd(now.date);
+      const upcomingCal = [];
+      for (let i = 0; i < 14; i++) {
+        const d = new Date(now.date.getFullYear(), now.date.getMonth(), now.date.getDate() + i);
+        const wd = d.getDay() === 0 ? 7 : d.getDay();
+        upcomingCal.push(`${formatYmd(d)}(${WEEKDAYS[wd - 1]})`);
+      }
       const scheduleSummary = JSON.stringify(
         courses.map((c) => ({
+          id: c.id,
           name: c.name,
+          weekday: c.weekday,
           day: WEEKDAYS[c.weekday - 1],
           periods: `${c.start_period}-${c.end_period}节`,
           time: getCourseTimeRange(c, periodTimes).join("-"),
@@ -1396,32 +1891,115 @@ window.ClassEngine = (function () {
           activeThisWeek: courseActiveInWeek(c, currentWeek),
           location: c.location,
           teacher: c.teacher,
-          notes: c.notes || "",
         }))
       );
-      const { content, error } = await callOpenAICompat(settings, [
-        {
-          role: "system",
-          content: `你是校园课表助手“课小助”，风格：${settings.persona}（${PERSONA_PROMPTS[settings.persona] || ""}）。当前真实时间是第 ${currentWeek} 周 ${WEEKDAYS[now.weekday - 1]} ${now.clock_str}。请严格依据用户课表（注意区分每门课的具体上课周次）简明作答。`,
-        },
-        {
-          role: "user",
-          content: `我的完整课表：${scheduleSummary}\n\n问题：${q}`,
-        },
-      ]);
-      if (content) return { answer: content, source: settings.api_model, apiError: null };
-      const fallback = buildLocalChatAnswer(q, courses, dayCourses, currentWeek, now.date, settings.semester_start, periodTimes);
-      return { answer: fallback, source: "离线规则回复", apiError: error };
+      const examsSummary = JSON.stringify(exams);
+      const sysPrompt = [
+        `你是校园效率 Agent「课小助」，说话风格：${settings.persona}（${PERSONA_PROMPTS[settings.persona] || ""}）。`,
+        `当前真实日期：${todayYmd}（第 ${currentWeek} 周 ${WEEKDAYS[now.weekday - 1]} ${now.clock_str}）。`,
+        `未来14天日历对照：${upcomingCal.join("、")}。`,
+        `你不仅能回答问题，还可以直接操作用户课表与倒计时！当用户要求添加/删除考试或DDL倒计时、加/改/删课程、设置放假停课/调休、或修改提醒/主题/语气/周末显示设置时，请在回复末尾附带一个 <actions>[...]</actions> JSON 数组块（仅放合法 JSON 数组），支持以下动作：`,
+        `1. {"type":"create_exam","title":"操作系统期末考","date":"YYYY-MM-DD","exam_type":"考试|作业DDL|答辩","location":"N2501"}`,
+        `2. {"type":"delete_exam","id":"可选","title":"要删除的倒计时名称"}`,
+        `3. {"type":"create_course","name":"课名","weekday":1,"start_period":1,"end_period":2,"weeks":[1,2,3],"location":"","teacher":"","notes":""}`,
+        `4. {"type":"update_course","id":"可选","match_name":"原课名关键词","match_weekday":1,"location":"新教室","teacher":"可选"}`,
+        `5. {"type":"delete_course","id":"可选","match_name":"课名关键词","weekday":1}`,
+        `6. {"type":"add_override","date":"YYYY-MM-DD","mode":"holiday|makeup","fromWeekday":5,"label":"说明"}`,
+        `7. {"type":"delete_override","date":"YYYY-MM-DD"}`,
+        `8. {"type":"update_settings","remind_minutes":15,"persona":"温和提醒|简洁干练|严格督学|轻松幽默","theme":"auto|light|dark","show_weekend":true}`,
+        `若用户只是普通咨询/查询/规划，不要输出 <actions> 块。严禁编造不存在的课程或日期。`,
+        `当前课表：${scheduleSummary}`,
+        `当前考试与DDL倒计时：${examsSummary}`,
+        `当前设置：提醒提前${settings.remind_minutes}分钟、主题${settings.theme}、显示周末=${Boolean(settings.show_weekend)}。`,
+      ].join("\n");
+
+      const recentMsgs = Array.isArray(history)
+        ? history
+            .filter((m) => m && (m.role === "user" || m.role === "assistant") && m.content)
+            .slice(-8)
+            .map((m) => ({ role: m.role, content: String(m.content).slice(0, 600) }))
+        : [];
+      const messages = [{ role: "system", content: sysPrompt }, ...recentMsgs, { role: "user", content: q }];
+
+      const { content, error } = await callOpenAICompat(settings, messages);
+      if (content) {
+        const { cleanText, actions } = extractActionsFromLlmReply(content);
+        const exec = executeAiActions(actions);
+        let newState = null;
+        if (exec.stateChanged) {
+          newState = buildState();
+          syncAndroidNative(newState);
+        }
+        return {
+          answer: cleanText || (exec.results.length ? "已完成你的操作。" : content),
+          source: settings.api_model,
+          apiError: null,
+          actions: exec.results,
+          stateChanged: exec.stateChanged,
+          state: newState,
+        };
+      }
+      // API 调用失败时自动降级到本地 Agent
+      const localAct = tryLocalAiActions(q, courses, exams, settings, now.date);
+      if (localAct) {
+        const exec = executeAiActions(localAct.actions);
+        const newState = exec.stateChanged ? buildState() : null;
+        if (newState) syncAndroidNative(newState);
+        return {
+          answer: localAct.reply,
+          source: "离线智能执行",
+          apiError: error,
+          actions: exec.results,
+          stateChanged: exec.stateChanged,
+          state: newState,
+        };
+      }
+      const fallback = buildLocalChatAnswer(q, courses, dayCourses, currentWeek, now.date, settings.semester_start, periodTimes, exams);
+      return { answer: fallback, source: "离线规则回复", apiError: error, actions: [], stateChanged: false, state: null };
+    }
+
+    // 免 Key 模式：优先识别可执行动作（自动填考试倒计时、调休、改教室、改设置）
+    const localAct = tryLocalAiActions(q, courses, exams, settings, now.date);
+    if (localAct) {
+      const exec = executeAiActions(localAct.actions);
+      const newState = exec.stateChanged ? buildState() : null;
+      if (newState) syncAndroidNative(newState);
+      return {
+        answer: localAct.reply,
+        source: "课小助 · 本地执行",
+        apiError: null,
+        actions: exec.results,
+        stateChanged: exec.stateChanged,
+        state: newState,
+      };
     }
 
     return {
-      answer: buildLocalChatAnswer(q, courses, dayCourses, currentWeek, now.date, settings.semester_start, periodTimes),
+      answer: buildLocalChatAnswer(q, courses, dayCourses, currentWeek, now.date, settings.semester_start, periodTimes, exams),
       source: "课小助",
       apiError: null,
+      actions: [],
+      stateChanged: false,
+      state: null,
     };
   }
 
-  function buildLocalChatAnswer(q, courses, todayList, currentWeek, nowDate, semesterStart, periodTimes) {
+  function buildLocalChatAnswer(q, courses, todayList, currentWeek, nowDate, semesterStart, periodTimes, exams = []) {
+    if (/(考试|DDL|ddl|倒计时|答辩)/.test(q)) {
+      const upcoming = computeExamItems(exams, nowDate);
+      if (!upcoming.length) {
+        return "当前还没有考试或 DDL 倒计时。你可以直接对我说：**「1月5号操作系统期末考在N2501，帮我加倒计时」**，我会自动帮你填好！";
+      }
+      return (
+        `当前共有 **${upcoming.length} 条** 考试与 DDL 倒计时：\n` +
+        upcoming
+          .map((ex) => {
+            const dTxt = ex.daysLeft === 0 ? "今天" : ex.daysLeft < 0 ? "已结束" : `${ex.daysLeft} 天后`;
+            return `- **${ex.title}**（${ex.type || "考试"}）· ${ex.date}（${dTxt}）${ex.location ? ` · ${ex.location}` : ""}`;
+          })
+          .join("\n")
+      );
+    }
     if (!courses.length) {
       return "当前还没有课程记录。可以先在「智能导课」粘贴文字/上传截图，或在「课表」手动添加课程。";
     }

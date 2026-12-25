@@ -25,11 +25,13 @@ SRC_DIR = ANDROID_DIR / "src"
 
 
 def _resolve_jdk_root() -> Path:
+    candidates = sorted(Path(r"D:\android-tools\jdk").glob("jdk-*"))
+    if candidates:
+        return candidates[0]
     env_home = os.environ.get("JAVA_HOME")
     if env_home and Path(env_home).exists():
         return Path(env_home)
-    candidates = sorted(Path(r"D:\android-tools\jdk").glob("jdk-*"))
-    return candidates[0] if candidates else Path(r"D:\android-tools\jdk")
+    return Path(r"D:\android-tools\jdk")
 
 
 def _resolve_sdk_root() -> Path:
@@ -53,7 +55,7 @@ ZIPALIGN = BUILD_TOOLS / "zipalign.exe"
 APKSIGNER = BUILD_TOOLS / "apksigner.bat"
 
 KEYSTORE = ANDROID_DIR / "classnote-release.jks"
-OUTPUT_APK = ROOT / "课小助_v3.9.2.apk"
+OUTPUT_APK = ROOT / "课小助_v4.0.0.apk"
 
 
 def run(cmd: list[str], cwd: Path | None = None) -> None:

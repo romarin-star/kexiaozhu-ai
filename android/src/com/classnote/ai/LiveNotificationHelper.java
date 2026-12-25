@@ -113,12 +113,17 @@ public class LiveNotificationHelper {
             builder.setChronometerCountDown(true);
         }
 
-        // Android 16 (API 36) 官方原生 Live Updates 实况胶囊与进度条（已类隔离）
+        // Android 16 (API 36) 官方原生 Live Updates 实况胶囊与进度条（已类隔离，OriginOS 6 开启实况通知后无需白名单直接生效）
         if (Build.VERSION.SDK_INT >= 36) {
             Api36LiveUpdateHelper.applyProgressStyle(builder, shortChip, progressPct, clay);
         } else {
             builder.setProgress(100, Math.max(0, Math.min(100, progressPct)), false);
         }
+
+        // vivo OriginOS 5/6 官方原子岛 + 状态栏胶囊双协议（doc/896）
+        VivoIslandHelper.applySuperxExtras(
+                ctx, builder, pi, safeName, safeSub, shortChip, progressPct, isOngoingClass, clay
+        );
 
         // 适配小米 HyperOS 超级岛 / 魅族 Flyme 实况胶囊扩展字段（其他系统自动安全忽略）
         try {
@@ -169,6 +174,9 @@ public class LiveNotificationHelper {
     }
 
     public static void cancelLiveNotification(Context ctx) {
+        try {
+            VivoIslandHelper.cancelIsland(ctx, LIVE_NOTIF_ID);
+        } catch (Throwable ignored) {}
         try {
             NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
             if (nm != null) nm.cancel(LIVE_NOTIF_ID);
