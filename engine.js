@@ -1449,6 +1449,147 @@ window.ClassEngine = (function () {
     return "考试";
   }
 
+  function cleanCourseBaseName(name) {
+    return String(name || "")
+      .replace(/[■☆◆●▲★].*$/, "")
+      .replace(/[（(]\s*\d+[-~]\d+节\s*[）)].*$/, "")
+      .trim();
+  }
+
+  /**
+   * 教务系统考试安排表专用解析器（适配正方/强智等复制的考试信息表）：
+   * - 按「2026-2027-1期末考试」或课程代码智能切分记录，避免监考老师/学院列串行
+   * - 优先通过 8-12 位课程代码反查已有课表中的准确科目名
+   * - 自动提取考试时段 (08:30-10:30)、校区考场教室、座号、开/闭卷信息放入 location
+   */
+  function parseEduExamTable(rawText, courses, nowDate) {
+    const text = String(rawText || "").replace(/\r\n/g, "\n").trim();
+    const isEduTable =
+      /20\d{2}-20\d{2}-\d/.test(text) ||
+      /\b\d{8,12}\b/.test(text) ||
+      /(计算与智能学院|学院[\s\t]|监考|考场|座位号|座号|闭卷|开卷)/.test(text);
+    if (!isEduTable) return [];
+
+    // 1. 从已有课表建立 课程代码 -> 纯课程名 映射 & 已知课程名列表
+    const codeMap = {};
+    const knownNames = [];
+    for (const c of courses || []) {
+      const base = cleanCourseBaseName(c.name);
+      if (base && !knownNames.includes(base)) knownNames.push(base);
+      const codeMatch = String(c.notes || "").match(/(?:^|[^\d])(\d{8,12})(?:[^\d]|$)/);
+      if (codeMatch && base) codeMap[codeMatch[1]] = base;
+    }
+    knownNames.sort((a, b) => b.length - a.length);
+
+    // 2. 智能切分为单条考试记录
+    let chunks = [];
+    const termMatches = text.match(/20\d{2}-20\d{2}-\d/g) || [];
+    if (termMatches.length >= 2) {
+      chunks = text
+        .split(/(?=20\d{2}-20\d{2}-\d)/)
+        .map((s) => s.replace(/\s+/g, " ").trim())
+        .filter((s) => /20\d{2}-20\d{2}-\d/.test(s));
+    } else {
+      const codeMatches = text.match(/\b\d{8,12}\b/g) || [];
+      if (codeMatches.length >= 2) {
+        chunks = text
+          .split(/(?=\b\d{8,12}\b)/)
+          .map((s) => s.replace(/\s+/g, " ").trim())
+          .filter((s) => /\b\d{8,12}\b/.test(s));
+      } else {
+        chunks = text
+          .split(/\n+/)
+          .map((s) => s.replace(/\s+/g, " ").trim())
+          .filter(Boolean);
+      }
+    }
+
+    const actions = [];
+    for (const chunk of chunks) {
+      // 跳过纯表头行
+      if (/^(考试名称|学年学期|课程代码|课程名称)/.test(chunk) && !/20\d{2}-\d{2}-\d{2}/.test(chunk)) continue;
+
+      const dInfo = parseNaturalDateCN(chunk, nowDate);
+      if (!dInfo) continue;
+
+      // 提取考试时间段，例如 (08:30-10:30) 或 08:30-10:30
+      const timeMatch = chunk.match(/[（(]?\s*(\d{1,2}:\d{2}\s*[-~至到]\s*\d{1,2}:\d{2})\s*[）)]?/);
+      const timeStr = timeMatch ? timeMatch[1].replace(/\s+/g, "") : "";
+
+      // 提取校区与考场教室
+      let roomStr = "";
+      const campusRoom = chunk.match(/([\u4e00-\u9fa5]{1,6}校区\s*[A-Za-z0-9\u4e00-\u9fa5\-]{2,16})/);
+      if (campusRoom) {
+        roomStr = campusRoom[1].trim();
+      } else {
+        const roomOnly = chunk.match(/(?:考场[:：]?|地点[:：]?|教室[:：]?|\s)([A-Z]\d{3,5}[\u4e00-\u9fa5]{0,8}|[\u4e00-\u9fa5]{1,4}(?:教|楼|机房|实验室)\s*[A-Za-z0-9\-]{2,10})/);
+        if (roomOnly) roomStr = roomOnly[1].trim();
+      }
+
+      // 提取座号 / 考试形式
+      const seatMatch = chunk.match(/(?:座位号|座号)[:：]?\s*(\d{1,3})/);
+      const modeMatch = chunk.match(/(闭卷|开卷|机试|上机|口试|答辩)/);
+
+      // 提取准确考试科目名
+      let subject = "";
+      const codeHit = chunk.match(/\b(\d{8,12})\b/);
+      if (codeHit && codeMap[codeHit[1]]) {
+        subject = codeMap[codeHit[1]];
+      }
+      if (!subject) {
+        for (const kn of knownNames) {
+          if (chunk.includes(kn) || chunk.replace(/\s+/g, "").includes(kn.replace(/\s+/g, ""))) {
+            subject = kn;
+            break;
+          }
+        }
+      }
+      if (!subject && codeHit) {
+        // 取课程代码之后、日期/时间/校区/学院/纯数字之前的字段作为科目名
+        const afterCode = chunk.slice(chunk.indexOf(codeHit[1]) + codeHit[1].length).trim();
+        const beforeNoise = afterCode
+          .split(/(?:20\d{2}[-/.年]|[\u4e00-\u9fa5]{1,6}校区|\b[A-Z]\d{3,5}\b|\(\d{4}-\d{4}|\d{2}[\u4e00-\u9fa5]{2,5}\d班|[\u4e00-\u9fa5]{2,10}学院)/)[0]
+          .replace(/\b\d{1,3}\b/g, " ")
+          .replace(/(闭卷|开卷|机试|笔试|考查|考试|必修|选修)/g, " ")
+          .replace(/\s+/g, " ")
+          .trim();
+        if (beforeNoise && beforeNoise.length >= 2) subject = beforeNoise.slice(0, 32);
+      }
+      if (!subject) {
+        // 最后兜底清洗掉学期前缀、日期、时间、学院、人数与教室
+        subject = chunk
+          .replace(/20\d{2}-20\d{2}-\d[\u4e00-\u9fa5]{0,8}/g, " ")
+          .replace(/\b\d{7,12}\b/g, " ")
+          .replace(dInfo.matched, " ")
+          .replace(/[（(]?\s*\d{1,2}:\d{2}\s*[-~至到]\s*\d{1,2}:\d{2}\s*[）)]?/g, " ")
+          .replace(/[\u4e00-\u9fa5]{1,10}学院/g, " ")
+          .replace(/[\u4e00-\u9fa5]{1,6}校区\s*[A-Za-z0-9\u4e00-\u9fa5\-]{0,16}/g, " ")
+          .replace(/\b\d{1,3}\b/g, " ")
+          .replace(/\s+/g, " ")
+          .trim()
+          .slice(0, 32);
+      }
+
+      if (!subject) continue;
+      const suffix = /期末|期中|补考|缓考|考试|答辩|DDL/.test(subject) ? "" : " 期末考试";
+      const locParts = [];
+      if (timeStr) locParts.push(timeStr);
+      if (roomStr) locParts.push(roomStr);
+      if (seatMatch) locParts.push(`座号 ${seatMatch[1]}`);
+      if (modeMatch) locParts.push(modeMatch[1]);
+
+      actions.push({
+        type: "create_exam",
+        title: `${subject}${suffix}`.trim(),
+        date: dInfo.ymd,
+        exam_type: inferExamTypeCN(chunk),
+        location: locParts.join(" · "),
+      });
+    }
+
+    return actions;
+  }
+
   function executeAiActions(actionList) {
     const results = [];
     let stateChanged = false;
@@ -1521,6 +1662,18 @@ window.ClassEngine = (function () {
           results.push({ ok: true, label: "已删除倒计时", detail: `移除 ${before - next.length} 条记录` });
         } else {
           results.push({ ok: false, label: "未找到对应倒计时", detail: title || id || "无匹配项" });
+        }
+        continue;
+      }
+
+      if (type === "clear_exams") {
+        const exams = loadExams();
+        if (exams.length) {
+          saveExams([]);
+          stateChanged = true;
+          results.push({ ok: true, label: "已清空全部倒计时", detail: `共移除 ${exams.length} 条记录` });
+        } else {
+          results.push({ ok: true, label: "倒计时列表已为空", detail: "" });
         }
         continue;
       }
@@ -1729,7 +1882,13 @@ window.ClassEngine = (function () {
   function tryLocalAiActions(q, courses, exams, settings, nowDate) {
     const actions = [];
 
-    // 1. 删除考试/DDL 倒计时
+    // 0. 清空全部考试/DDL 倒计时
+    if (/(清空|全部删|全删|删除全部|删除所有|清除所有).*(倒计时|考试|DDL|ddl)/.test(q) || /(倒计时|考试|DDL|ddl).*(全删|清空|全部删除)/.test(q)) {
+      actions.push({ type: "clear_exams" });
+      return { actions, reply: "好的，已为你清空全部考试与 DDL 倒计时。" };
+    }
+
+    // 1. 删除单条考试/DDL 倒计时
     if (/(删除|删掉|移除|取消|清空).*(倒计时|考试|DDL|ddl|作业|答辩)/.test(q) || /(倒计时|考试|DDL|ddl).*(删掉|删除|移除|取消)/.test(q)) {
       const delKw = q
         .replace(/(请|帮我|给我|把|那个|这条|这个)?(删除|删掉|移除|取消|清空)/g, " ")
@@ -1748,7 +1907,16 @@ window.ClassEngine = (function () {
       }
     }
 
-    // 2. 自动添加一条或多条考试 / DDL / 答辩倒计时
+    // 2. 教务系统考试安排表专用解析（自动剔除学期前缀、课程代码、监考教师与学院名）
+    const eduExamActs = parseEduExamTable(q, courses, nowDate);
+    if (eduExamActs.length) {
+      return {
+        actions: eduExamActs,
+        reply: `已从教务考试表中精准识别出 **${eduExamActs.length} 门** 考试科目与时间地点，并自动写入首页「考试与 DDL 倒计时」（点击任意条目可查看详情或编辑）。`,
+      };
+    }
+
+    // 3. 自然语言添加一条或多条考试 / DDL / 答辩倒计时
     const hasExamIntent = /(考试|期末|期中|随堂测|测验|DDL|ddl|大作业|作业|实验报告|报告|论文|答辩|汇报|倒计时|截止|提交)/.test(q);
     const isQueryOnly = /^(查|看|有哪|还有哪|列出|最近有什|近期有什|什么时候考|几号考)/.test(q.trim()) && !/(帮我|添加|加入|记|填|设|新增|创建)/.test(q);
     if (hasExamIntent && !isQueryOnly) {
@@ -1899,8 +2067,8 @@ window.ClassEngine = (function () {
         `当前真实日期：${todayYmd}（第 ${currentWeek} 周 ${WEEKDAYS[now.weekday - 1]} ${now.clock_str}）。`,
         `未来14天日历对照：${upcomingCal.join("、")}。`,
         `你不仅能回答问题，还可以直接操作用户课表与倒计时！当用户要求添加/删除考试或DDL倒计时、加/改/删课程、设置放假停课/调休、或修改提醒/主题/语气/周末显示设置时，请在回复末尾附带一个 <actions>[...]</actions> JSON 数组块（仅放合法 JSON 数组），支持以下动作：`,
-        `1. {"type":"create_exam","title":"操作系统期末考","date":"YYYY-MM-DD","exam_type":"考试|作业DDL|答辩","location":"N2501"}`,
-        `2. {"type":"delete_exam","id":"可选","title":"要删除的倒计时名称"}`,
+        `1. {"type":"create_exam","title":"纯科目名称(如 Linux 操作系统期末考试，严禁包含学期号/课程代码/监考老师/学院名)","date":"YYYY-MM-DD","exam_type":"考试|作业DDL|答辩","location":"时间段+考场+座号(如 08:30-10:30 · 安宁校区 N2304)"}`,
+        `2. {"type":"delete_exam","id":"可选","title":"要删除的倒计时名称"} / {"type":"clear_exams"}`,
         `3. {"type":"create_course","name":"课名","weekday":1,"start_period":1,"end_period":2,"weeks":[1,2,3],"location":"","teacher":"","notes":""}`,
         `4. {"type":"update_course","id":"可选","match_name":"原课名关键词","match_weekday":1,"location":"新教室","teacher":"可选"}`,
         `5. {"type":"delete_course","id":"可选","match_name":"课名关键词","weekday":1}`,
@@ -2883,6 +3051,28 @@ window.ClassEngine = (function () {
         });
       }
     }
+    // 同步考试与 DDL 倒计时至系统日历（OriginOS 5 系统日历可自动触发官方原子岛提醒）
+    const exams = loadExams();
+    for (const ex of exams) {
+      const parts = String(ex.date || "").split("-").map(Number);
+      if (parts.length !== 3) continue;
+      let sh = 9, sm = 0, eh = 11, em = 0;
+      const tm = String(ex.location || "").match(/(\d{1,2}):(\d{2})\s*[-~至到]\s*(\d{1,2}):(\d{2})/);
+      if (tm) {
+        sh = Number(tm[1]); sm = Number(tm[2]);
+        eh = Number(tm[3]); em = Number(tm[4]);
+      }
+      const startDt = new Date(parts[0], parts[1] - 1, parts[2], sh, sm, 0);
+      const endDt = new Date(parts[0], parts[1] - 1, parts[2], eh, em, 0);
+      events.push({
+        title: `【${ex.type || "考试"}】${ex.title}`,
+        location: ex.location || "",
+        description: `课小助 · ${ex.type || "考试"}提醒${ex.location ? `\n详情：${ex.location}` : ""}`,
+        startMs: startDt.getTime(),
+        endMs: endDt.getTime(),
+        remindMinutes: Math.max(30, remind),
+      });
+    }
     return events;
   }
 
@@ -3159,9 +3349,33 @@ window.ClassEngine = (function () {
       syncAndroidNative(st);
       return { ok: true, state: st };
     },
+    updateExam: async (id, payload, viewWeekOverride = null) => {
+      if (!payload?.title?.trim()) throw new Error("请填写考试或 DDL 名称");
+      if (!payload?.date) throw new Error("请选择日期");
+      const exams = loadExams();
+      const idx = exams.findIndex((x) => x.id === id);
+      if (idx < 0) throw new Error("该倒计时记录不存在");
+      exams[idx] = {
+        ...exams[idx],
+        title: payload.title.trim(),
+        date: payload.date,
+        location: String(payload.location || "").trim(),
+        type: payload.type || "考试",
+      };
+      saveExams(exams);
+      const st = buildState(viewWeekOverride);
+      syncAndroidNative(st);
+      return { ok: true, state: st };
+    },
     deleteExam: async (id, viewWeekOverride = null) => {
       const exams = loadExams().filter((x) => x.id !== id);
       saveExams(exams);
+      const st = buildState(viewWeekOverride);
+      syncAndroidNative(st);
+      return { ok: true, state: st };
+    },
+    clearExams: async (viewWeekOverride = null) => {
+      saveExams([]);
       const st = buildState(viewWeekOverride);
       syncAndroidNative(st);
       return { ok: true, state: st };

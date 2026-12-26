@@ -221,28 +221,33 @@ function handleExportJsonBackup() {
   }
 }
 
-function openExamFormSheet() {
+function openExamFormSheet(existingExam = null) {
+  const isEdit = Boolean(existingExam && existingExam.id);
   const today = new Date();
   const pad = (n) => String(n).padStart(2, "0");
-  const defaultDate = `${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`;
+  const defaultDate = isEdit
+    ? existingExam.date
+    : `${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`;
+  const curType = isEdit ? (existingExam.type || "考试") : "考试";
   openSheet(
-    "添加考试 / DDL 倒计时",
+    isEdit ? "考试 / DDL 详情与编辑" : "添加考试 / DDL 倒计时",
     `
       <form id="examForm">
-        <div class="field"><label>事项名称 *</label><input name="title" placeholder="例如：高数期末考 / 计网实验报告" required /></div>
+        <div class="field"><label>考试科目 / 事项名称 *</label><input name="title" value="${esc(isEdit ? existingExam.title : "")}" placeholder="例如：操作系统期末考 / 软工实验报告" required /></div>
         <div class="field-grid">
-          <div class="field"><label>日期 *</label><input type="date" name="date" value="${defaultDate}" required /></div>
+          <div class="field"><label>日期 *</label><input type="date" name="date" value="${esc(defaultDate)}" required /></div>
           <div class="field">
             <label>类型</label>
             <select name="type">
-              <option value="考试">考试</option>
-              <option value="作业DDL">作业 DDL</option>
-              <option value="答辩">答辩 / 汇报</option>
+              <option value="考试" ${curType === "考试" ? "selected" : ""}>考试</option>
+              <option value="作业DDL" ${curType === "作业DDL" ? "selected" : ""}>作业 DDL</option>
+              <option value="答辩" ${curType === "答辩" ? "selected" : ""}>答辩 / 汇报</option>
             </select>
           </div>
         </div>
-        <div class="field"><label>地点 / 备注（可选）</label><input name="location" placeholder="例如：教三 204 · 闭卷" /></div>
-        <button class="primary-btn clay" type="submit">保存倒计时</button>
+        <div class="field"><label>时间 / 考场 / 备注（可选）</label><input name="location" value="${esc(isEdit ? (existingExam.location || "") : "")}" placeholder="例如：08:30-10:30 · 安宁校区 N2304 · 闭卷" /></div>
+        <button class="primary-btn clay" type="submit">${isEdit ? "保存修改" : "保存倒计时"}</button>
+        ${isEdit ? `<button class="danger-btn" id="deleteExamSheetBtn" type="button" style="width:100%;margin-top:8px;">删除该倒计时</button>` : ""}
       </form>
     `
   );
@@ -250,20 +255,32 @@ function openExamFormSheet() {
     e.preventDefault();
     const f = e.target;
     try {
-      const res = await window.ClassEngine.createExam({
+      const payload = {
         title: f.title.value,
         date: f.date.value,
         type: f.type.value,
         location: f.location.value,
-      }, viewWeekOverride);
+      };
+      const res = isEdit
+        ? await window.ClassEngine.updateExam(existingExam.id, payload, viewWeekOverride)
+        : await window.ClassEngine.createExam(payload, viewWeekOverride);
       appState = res.state;
       closeSheet();
       renderAll();
-      showToast("已添加倒计时", f.title.value.trim(), ICONS.check);
+      showToast(isEdit ? "已更新倒计时" : "已添加倒计时", f.title.value.trim(), ICONS.check);
     } catch (err) {
       showToast("无法保存", err.message, ICONS.bell);
     }
   });
+  if (isEdit) {
+    document.getElementById("deleteExamSheetBtn")?.addEventListener("click", async () => {
+      const res = await window.ClassEngine.deleteExam(existingExam.id, viewWeekOverride);
+      appState = res.state;
+      closeSheet();
+      renderAll();
+      showToast("已删除倒计时", existingExam.title, ICONS.check);
+    });
+  }
 }
 
 function openOverridesSheet() {
@@ -789,12 +806,11 @@ function renderToday() {
 
   const examHtml = exams.length
     ? `<div class="exam-list">${exams
-        .slice(0, 4)
         .map((ex) => {
           const dayTxt = ex.daysLeft === 0 ? "今天" : ex.daysLeft < 0 ? "已结束" : `${ex.daysLeft} 天后`;
           const urgent = ex.daysLeft <= 3 ? "urgent" : "";
           return `
-            <div class="exam-item">
+            <div class="exam-item" data-exam-id="${esc(ex.id)}">
               <div class="exam-info">
                 <div class="exam-title">${esc(ex.title)}</div>
                 <div class="exam-sub">${esc(ex.type || "考试")} · ${esc(ex.date)}${ex.location ? ` · ${esc(ex.location)}` : ""}</div>
@@ -824,10 +840,13 @@ function renderToday() {
     ${alertHtml}
     ${heroHtml}
     <div class="section-bar">
-      <span class="section-heading">考试与 DDL 倒计时</span>
-      <button class="persona-switch-btn" id="addExamBtn" type="button">+ 添加</button>
+      <span class="section-heading">考试与 DDL 倒计时${exams.length ? `（${exams.length}）` : ""}</span>
+      <div style="display:flex;gap:6px;align-items:center;">
+        ${exams.length >= 2 ? `<button class="persona-switch-btn" id="clearExamsBtn" type="button">清空</button>` : ""}
+        <button class="persona-switch-btn" id="addExamBtn" type="button">+ 添加</button>
+      </div>
     </div>
-    ${examHtml || `<div style="font-size:12px;color:var(--ink-muted);margin:0 2px 14px;">暂无考试或截止日期，点击右上角「+ 添加」记录</div>`}
+    ${examHtml || `<div style="font-size:12px;color:var(--ink-muted);margin:0 2px 14px;">暂无考试或截止日期，点击右上角「+ 添加」或直接发给 AI 助手自动录入</div>`}
     <div class="section-bar">
       <span class="section-heading">今日课程（${esc(meta.weekday_name)}）</span>
       <span class="section-meta">${meta.remaining_today} 节待上 / 共 ${meta.total_today} 节</span>
@@ -836,7 +855,19 @@ function renderToday() {
   `;
 
   document.getElementById("heroAddBtn")?.addEventListener("click", () => openCourseFormSheet(null));
-  document.getElementById("addExamBtn")?.addEventListener("click", openExamFormSheet);
+  document.getElementById("addExamBtn")?.addEventListener("click", () => openExamFormSheet(null));
+  document.getElementById("clearExamsBtn")?.addEventListener("click", async () => {
+    const res = await window.ClassEngine.clearExams(viewWeekOverride);
+    appState = res.state;
+    renderAll();
+    showToast("已清空倒计时", "可重新添加或粘贴教务考试表给 AI 助手", ICONS.check);
+  });
+  el.querySelectorAll(".exam-item").forEach((card) => {
+    card.addEventListener("click", () => {
+      const found = exams.find((x) => x.id === card.dataset.examId);
+      if (found) openExamFormSheet(found);
+    });
+  });
   el.querySelectorAll("[data-exam-del]").forEach((btn) => {
     btn.addEventListener("click", async (e) => {
       e.stopPropagation();
