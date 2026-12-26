@@ -1,8 +1,20 @@
 {
   "name": "课小助 · 智能课表提醒",
   "short_name": "课小助",
-  "start_url": "/",
+  "start_url": "./",
   "display": "standalone",
   "background_color": "#FAF9F5",
-  "theme_color": "#FAF9F5"
+  "theme_color": "#FAF9F5",
+  "icons": [
+    {
+      "src": "./icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "./icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
 }

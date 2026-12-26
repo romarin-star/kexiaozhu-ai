@@ -44,7 +44,7 @@ from storage import (
 
 BASE_DIR = Path(__file__).parent
 STATIC_DIR = BASE_DIR / "static"
-WEB_ASSETS = ("index.html", "styles.css", "engine.js", "app.js", "manifest.json")
+WEB_ASSETS = ("index.html", "styles.css", "engine.js", "app.js", "manifest.json", "icon-192.png", "icon-512.png")
 
 app = FastAPI(title="课小助 · AI 智能课表提醒")
 if STATIC_DIR.is_dir():

@@ -127,21 +127,33 @@ def draw_sparkle_icon(size: int, bg_mode: str = "launcher") -> Image.Image:
 
 def generate_icons() -> None:
     densities = {
-        "mipmap-mdpi": 48,
-        "mipmap-hdpi": 72,
-        "mipmap-xhdpi": 96,
-        "mipmap-xxhdpi": 144,
-        "mipmap-xxxhdpi": 192,
+        "mipmap-mdpi": 96,
+        "mipmap-hdpi": 192,
+        "mipmap-xhdpi": 256,
+        "mipmap-xxhdpi": 384,
+        "mipmap-xxxhdpi": 512,
     }
-    for folder, px in densities.items():
-        d = RES_DIR / folder
-        d.mkdir(parents=True, exist_ok=True)
-        draw_sparkle_icon(px, "launcher").save(d / "ic_launcher.png")
+    master_icon = ROOT / "icon-512.png"
+    if master_icon.is_file():
+        with Image.open(master_icon) as src:
+            src_rgba = src.convert("RGBA")
+            for folder, px in densities.items():
+                d = RES_DIR / folder
+                d.mkdir(parents=True, exist_ok=True)
+                src_rgba.resize((px, px), Image.Resampling.LANCZOS).save(d / "ic_launcher.png")
+        print(f"Synced high-res app icons from {master_icon.name}.")
+    else:
+        for folder, px in densities.items():
+            d = RES_DIR / folder
+            d.mkdir(parents=True, exist_ok=True)
+            if not (d / "ic_launcher.png").is_file():
+                draw_sparkle_icon(px, "launcher").save(d / "ic_launcher.png")
+        print("Preserved existing app launcher icons.")
 
     stat_dir = RES_DIR / "drawable-xhdpi"
     stat_dir.mkdir(parents=True, exist_ok=True)
-    draw_sparkle_icon(48, "stat").save(stat_dir / "ic_stat_spark.png")
-    print("Generated Claude-style app icons.")
+    if not (stat_dir / "ic_stat_spark.png").is_file():
+        draw_sparkle_icon(48, "stat").save(stat_dir / "ic_stat_spark.png")
 
 
 def prepare_web_assets() -> None:
