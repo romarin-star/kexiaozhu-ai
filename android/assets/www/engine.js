@@ -1,10 +1,10 @@
 /* ==========================================================================
-   课小助 v3.0 · 正式版核心引擎
+   课小助 v4.0 · 正式版核心引擎
    - 精确多段/离散周次模型 weeks: number[]（支持任意非连续周次组合）
    - 基于真实日期与开学周一自动推算当前教学周与跨周日程
    - 自定义 1-12 节上课/下课作息时间表
    - 原生 Android HttpURLConnection 无跨域直连大模型 API
-   - Android 16 原生实况通知 + vivo 原生日历同步 + 后台精准闹钟
+   - 系统日历一键同步（课程 + 考试/DDL）+ 后台精准闹钟 + 4x2 桌面小组件
    ========================================================================== */
 
 window.ClassEngine = (function () {
@@ -1859,10 +1859,6 @@ window.ClassEngine = (function () {
           next.show_weekend = act.show_weekend;
           changes.push(act.show_weekend ? "开启周末课表" : "隐藏周末课表");
         }
-        if (typeof act.enable_live_notification === "boolean") {
-          next.enable_live_notification = act.enable_live_notification;
-          changes.push(act.enable_live_notification ? "开启实况/原子岛通知" : "关闭实况/原子岛通知");
-        }
         if (typeof act.enable_sound === "boolean") {
           next.enable_sound = act.enable_sound;
           changes.push(act.enable_sound ? "开启提醒音效" : "关闭提醒音效");
@@ -3051,7 +3047,7 @@ window.ClassEngine = (function () {
         });
       }
     }
-    // 同步考试与 DDL 倒计时至系统日历（OriginOS 5 系统日历可自动触发官方原子岛提醒）
+    // 同步考试与 DDL 倒计时至系统日历
     const exams = loadExams();
     for (const ex of exams) {
       const parts = String(ex.date || "").split("-").map(Number);
@@ -3118,36 +3114,11 @@ window.ClassEngine = (function () {
   function syncAndroidNative(state) {
     if (!window.AndroidBridge) return;
     try {
-      const { courses, settings, focus, ai_reminder } = state;
+      const { courses, settings } = state;
       const periodTimes = settings.period_times || DEFAULT_PERIOD_TIMES;
       const remindMin = Number(settings.remind_minutes || 15);
 
-      // 1. 仅在课前 2 小时内或正在上课时更新系统实况通知，避免闲时常驻打扰
-      if (
-        settings.enable_live_notification !== false &&
-        focus &&
-        focus.status.day_offset === 0 &&
-        (focus.status.state === "ongoing" || focus.status.diff <= 120) &&
-        window.AndroidBridge.updateLiveNotification
-      ) {
-        const c = focus.course;
-        const st = focus.status;
-        const shortChip = st.diff >= 60 ? `${Math.floor(st.diff / 60)}h${st.diff % 60}m` : `${Math.max(1, st.diff)}分`;
-        const sub = `${st.start_str}-${st.end_str} · ${c.location || "未填教室"}${ai_reminder?.message ? ` · ${ai_reminder.message}` : ""}`;
-        const pct = st.state === "ongoing" ? 50 : Math.max(10, Math.min(95, Math.round(((120 - st.diff) / 120) * 100)));
-        window.AndroidBridge.updateLiveNotification(
-          c.name,
-          sub,
-          shortChip,
-          st.target_ms,
-          pct,
-          st.state === "ongoing"
-        );
-      } else if (window.AndroidBridge.cancelLiveNotification) {
-        window.AndroidBridge.cancelLiveNotification();
-      }
-
-      // 2. 精确按每日真实所属教学周同步未来 14 天课前闹钟
+      // 1. 精确按每日真实所属教学周同步未来 14 天课前闹钟
       if (window.AndroidBridge.syncWeeklyAlarms) {
         const now = new Date();
         const alarms = [];

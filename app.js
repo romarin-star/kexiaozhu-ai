@@ -1,5 +1,5 @@
 /* ==========================================================================
-   课小助 v3.0 · 正式版移动端交互层
+   课小助 v4.0 · 正式版移动端交互层
    ========================================================================== */
 
 const ICONS = {
@@ -26,14 +26,13 @@ let isChatSending = false;
 let parsedPreview = [];
 let parsedSource = "";
 let parsedError = "";
-let parsedDebugInput = "";
 let apiStatusMsg = null; // { ok, text }
 let toastTimer = null;
 
 let chatHistory = [
   {
     role: "assistant",
-    content: "你好，我是课小助。除了查课与规划自习，我还可以直接帮你执行操作：比如「1月5号操作系统期末考在N2501，帮我加倒计时」「把软件工程教室改成N2402」「1月1日放假停课」或「切换深色模式」。",
+    content: "你好，我是课小助。可以帮你整理今日日程、规划自习时间，也能直接帮你录入或管理考试与 DDL 倒计时、修改教室、设置放假调休以及调整提醒设置。",
     source: "课小助",
     apiError: null,
     actions: [],
@@ -91,8 +90,8 @@ function getNativeSystemStatus() {
 }
 
 function syncToSystemCalendar() {
-  if (!appState?.courses?.length) {
-    showToast("暂无课程可同步", "请先添加或导入课程后再同步至系统日历", ICONS.bell);
+  if (!appState?.courses?.length && !appState?.exams?.length) {
+    showToast("暂无日程可同步", "请先添加课程或考试倒计时后再同步至系统日历", ICONS.bell);
     return;
   }
   const events = window.ClassEngine.buildCalendarEventsList();
@@ -101,7 +100,7 @@ function syncToSystemCalendar() {
     try {
       const res = JSON.parse(raw);
       if (res.ok) {
-        showToast("已同步至系统日历", `已写入 ${res.count} 条日程与课前提醒，课前将由系统自动提醒。`, ICONS.check);
+        showToast("已同步至系统日历", `已写入 ${res.count} 条课程与考试日程，系统日历将在课前与考前准时提醒。`, ICONS.check);
       } else {
         showToast(res.needPermission ? "需要日历权限" : "同步失败", res.error || "请稍后重试", ICONS.bell);
       }
@@ -175,7 +174,6 @@ window.__onNativePdfRendered = async function (payloadStr) {
     parsedPreview = parsed.courses || [];
     parsedSource = parsed.source || "";
     parsedError = parsed.apiError || "";
-    parsedDebugInput = parsed.debugInput || "";
     renderAI();
     scrollChatToBottom();
   } catch (err) {
@@ -1188,9 +1186,9 @@ function renderAI() {
   if (aiMode === "chat") {
     const quickPrompts = [
       "生成今日日程简报",
-      "1月5号操作系统期末考在N2501，帮我加倒计时",
-      "查一下近期考试和 DDL",
       "帮我规划本周自习时间",
+      "查一下近期考试和 DDL",
+      "明天有哪些课？",
     ];
     const chipsHtml = quickPrompts.map((q) => `<button class="prompt-chip" data-q="${esc(q)}" type="button">${esc(q)}</button>`).join("");
 
@@ -1237,7 +1235,7 @@ function renderAI() {
       </div>
       <div class="composer-dock">
         <form class="composer-box" id="chatComposer">
-          <input class="composer-input" id="chatInput" placeholder="例如：1月5号高数期末考在N2304，帮我加倒计时" autocomplete="off" ${isChatSending ? "disabled" : ""} />
+          <input class="composer-input" id="chatInput" placeholder="问我课表安排，或直接粘贴考试通知自动记倒计时" autocomplete="off" ${isChatSending ? "disabled" : ""} />
           <button class="send-btn" type="submit" aria-label="发送" ${isChatSending ? "disabled" : ""}>${ICONS.send}</button>
         </form>
       </div>
@@ -1262,7 +1260,6 @@ function renderAI() {
           <div class="panel-head">
             <span class="panel-title">识别结果（共 ${parsedPreview.length} 门）${parsedSource ? `<span style="font-size:11px;font-weight:500;color:var(--ink-muted);margin-left:6px;">${esc(parsedSource)}</span>` : ""}</span>
             <div style="display:flex;gap:10px;align-items:center;">
-              ${parsedDebugInput ? `<button class="text-link-btn" id="copyDebugHtmlBtn" type="button">复制抓取数据</button>` : ""}
               <button class="text-link-btn" id="clearPreviewBtn" type="button">清空</button>
             </div>
           </div>
@@ -1301,13 +1298,13 @@ function renderAI() {
 
         <div class="card-panel">
           <div class="panel-head">
-            <span class="panel-title">教务网页登录抓取（HTML）</span>
-            <span style="font-size:11px;color:var(--sage);font-weight:600;">支持登录 + API 识别</span>
+            <span class="panel-title">教务网页登录抓取</span>
+            <span style="font-size:11px;color:var(--sage);font-weight:600;">推荐方式</span>
           </div>
           <div class="field" style="margin-bottom:0;"><input type="url" id="htmlUrlInput" value="${esc(localStorage.getItem("classnote_last_edu_url") || "")}" placeholder="输入学校教务网址，如 https://jwxt.xxx.edu.cn" autocomplete="off" /></div>
-          <div style="font-size:12px;color:var(--ink-muted);margin-top:8px;line-height:1.5;">内置浏览器支持扫码/账号登录教务系统；进入课表页后点底部「抓取当前页课表」，自动提取页面与 iframe 表格交由 AI 解析。</div>
+          <div style="font-size:12px;color:var(--ink-muted);margin-top:8px;line-height:1.5;">使用内置浏览器登录学校教务系统，进入个人课表页后点击底部「抓取当前页课表」即可自动识别导入。</div>
           <button class="primary-btn clay" id="openEduBrowserBtn" type="button" style="margin-top:12px;">${ICONS.sparkle} 打开教务网页登录并抓取</button>
-          <button class="subtle-btn" id="parseUrlBtn" type="button" style="width:100%;margin-top:8px;justify-content:center;">无需登录的公开链接 · 直接抓取</button>
+          <button class="subtle-btn" id="parseUrlBtn" type="button" style="width:100%;margin-top:8px;justify-content:center;">直接解析公开课表链接</button>
         </div>
 
         <div class="card-panel">
@@ -1347,7 +1344,6 @@ function renderAI() {
         parsedPreview = res.courses;
         parsedSource = res.source;
         parsedError = res.apiError || "";
-        parsedDebugInput = res.debugInput || "";
         renderAI();
         scrollChatToBottom();
       } catch (err) {
@@ -1383,7 +1379,6 @@ function renderAI() {
         parsedPreview = res.courses || [];
         parsedSource = res.source || "";
         parsedError = res.apiError || "";
-        parsedDebugInput = res.debugInput || "";
         renderAI();
         scrollChatToBottom();
         if (parsedPreview.length) {
@@ -1420,18 +1415,17 @@ function renderAI() {
           reader.onerror = () => showToast("读取失败", "无法读取 PDF 文件", ICONS.bell);
           reader.readAsDataURL(file);
         } else {
-          showToast("请在安卓 App 中导入 PDF", "安卓客户端内置原生 PDF 渲染引擎，网页预览暂不支持离线 PDF 转图", ICONS.bell);
+          showToast("请在安卓客户端中使用", "PDF 课表识别需在安卓客户端内完成", ICONS.bell);
         }
         return;
       }
-      showToast("正在压缩并识别截图", "已自动优化图片体积，正在提取课程信息…", ICONS.sparkle);
+      showToast("正在识别截图", "已自动优化图片尺寸，正在提取课程信息…", ICONS.sparkle);
       try {
         const compressedDataUrl = await compressImageFile(file, 1600, 0.82);
         const res = await window.ClassEngine.parseImage(compressedDataUrl);
         parsedPreview = res.courses || [];
         parsedSource = res.source || "";
         parsedError = res.apiError || "";
-        parsedDebugInput = res.debugInput || "";
         renderAI();
         scrollChatToBottom();
       } catch (err) {
@@ -1439,28 +1433,9 @@ function renderAI() {
       }
     });
 
-    document.getElementById("copyDebugHtmlBtn")?.addEventListener("click", async () => {
-      try {
-        if (navigator.clipboard?.writeText) {
-          await navigator.clipboard.writeText(parsedDebugInput);
-        } else {
-          const ta = document.createElement("textarea");
-          ta.value = parsedDebugInput;
-          document.body.appendChild(ta);
-          ta.select();
-          document.execCommand("copy");
-          ta.remove();
-        }
-        showToast("已复制抓取数据", "可直接粘贴发给我，方便针对你校教务做 100% 精准适配", ICONS.check);
-      } catch (_) {
-        showToast("复制失败", "请重试", ICONS.bell);
-      }
-    });
-
     document.getElementById("clearPreviewBtn")?.addEventListener("click", () => {
       parsedPreview = [];
       parsedError = "";
-      parsedDebugInput = "";
       renderAI();
     });
 
@@ -1480,7 +1455,7 @@ function renderAI() {
 }
 
 /* ==========================================================================
-   Tab 4: 设置（纯净正式版，零测试/调试控件）
+   Tab 4: 设置
    ========================================================================== */
 function renderSettings() {
   const { settings, api_presets, personas, period_times, meta } = appState;
@@ -1499,39 +1474,16 @@ function renderSettings() {
     ? `
       <div class="settings-row">
         <div class="perm-row">
-          <div><div class="row-label">通知权限</div><div class="row-sub">允许接收课前提醒</div></div>
-          <button class="perm-badge ${sys.notifOk ? "ok" : "need"}" id="permNotifBtn" type="button">${sys.notifOk ? "已开启" : "去开启"}</button>
-        </div>
-        ${
-          sys.supportsPromoted
-            ? `<div class="perm-row">
-                 <div><div class="row-label">系统实况通知</div><div class="row-sub">在系统状态栏与锁屏展示实时倒计时</div></div>
-                 <button class="perm-badge ${sys.promotedOk ? "ok" : "need"}" id="permPromotedBtn" type="button">${sys.promotedOk ? "已开启" : "去开启"}</button>
-               </div>`
-            : ""
-        }
-        ${
-          sys.isVivo
-            ? `<div class="perm-row">
-                 <div><div class="row-label">vivo 原子岛协议</div><div class="row-sub">${
-                   sys.vivoIslandSupported
-                     ? "已接入 OriginOS 原子岛 + 状态栏胶囊"
-                     : "已内置官方 superx 协议（未上架白名单前自动走 Android 16 实况/日历联动）"
-                 }</div></div>
-                 <span class="perm-badge ${sys.vivoIslandSupported ? "ok" : "need"}">${sys.vivoIslandSupported ? "已激活" : "待白名单"}</span>
-               </div>`
-            : ""
-        }
-        <div class="perm-row">
-          <div><div class="row-label">精准闹钟权限</div><div class="row-sub">保障课前到点准时提醒</div></div>
-          <button class="perm-badge ${sys.exactAlarmOk ? "ok" : "need"}" id="permAlarmBtn" type="button">${sys.exactAlarmOk ? "已开启" : "去开启"}</button>
-        </div>
-        <div class="perm-row">
-          <div><div class="row-label">系统日历权限</div><div class="row-sub">写入手机自带日历，自动联动系统原子岛提醒</div></div>
+          <div><div class="row-label">系统日历权限</div><div class="row-sub">写入手机系统日历，借助系统日历准时提醒上课与考试</div></div>
           <button class="perm-badge ${sys.calOk ? "ok" : "need"}" id="permCalBtn" type="button">${sys.calOk ? "已开启" : "去开启"}</button>
         </div>
-        <div class="quick-row" style="margin-top:10px;">
-          <button class="subtle-btn" id="previewIslandBtn" type="button">${ICONS.bell} 发送实况 / 原子岛预览</button>
+        <div class="perm-row">
+          <div><div class="row-label">通知权限</div><div class="row-sub">允许接收课前本地提醒通知</div></div>
+          <button class="perm-badge ${sys.notifOk ? "ok" : "need"}" id="permNotifBtn" type="button">${sys.notifOk ? "已开启" : "去开启"}</button>
+        </div>
+        <div class="perm-row">
+          <div><div class="row-label">精准闹钟权限</div><div class="row-sub">保障课前到点准时触发提醒</div></div>
+          <button class="perm-badge ${sys.exactAlarmOk ? "ok" : "need"}" id="permAlarmBtn" type="button">${sys.exactAlarmOk ? "已开启" : "去开启"}</button>
         </div>
       </div>
     `
@@ -1550,21 +1502,13 @@ function renderSettings() {
     </div>
 
     <div class="section-bar" style="margin-top:4px;">
-      <span class="section-heading">系统通知与日历联动</span>
+      <span class="section-heading">系统日历与提醒权限</span>
     </div>
     <div class="settings-group">
       <div class="settings-row">
-        <div class="row-flex">
-          <div>
-            <div class="row-label">实况倒计时通知</div>
-            <div class="row-sub">课前 2 小时与上课中自动在状态栏与锁屏显示</div>
-          </div>
-          <label class="switch">
-            <input type="checkbox" id="setLiveNotif" ${settings.enable_live_notification !== false ? "checked" : ""} />
-            <span class="switch-track"></span>
-          </label>
-        </div>
-        <button class="primary-btn clay" id="syncSysCalBtn" type="button" style="margin-top:12px;">${ICONS.calendar} 同步课表至系统日历</button>
+        <div class="row-label">日历同步提醒</div>
+        <div class="row-sub" style="margin-top:2px;">一键将本学期课程与考试/DDL 写入手机系统日历，借助系统日历稳定提醒。</div>
+        <button class="primary-btn clay" id="syncSysCalBtn" type="button" style="margin-top:12px;">${ICONS.calendar} 同步课表与考试至系统日历</button>
       </div>
       ${permRowsHtml}
     </div>
@@ -1619,7 +1563,7 @@ function renderSettings() {
     <div class="settings-group">
       <div class="settings-row">
         <div class="field" style="margin-bottom:0;">
-          <label>深色模式（方案一纯离线风格）</label>
+          <label>外观主题</label>
           <select id="setThemeMode">
             <option value="auto" ${(settings.theme || "auto") === "auto" ? "selected" : ""}>跟随系统</option>
             <option value="light" ${settings.theme === "light" ? "selected" : ""}>暖纸浅色</option>
@@ -1650,7 +1594,6 @@ function renderSettings() {
     </div>
   `;
 
-  document.getElementById("setLiveNotif").addEventListener("change", (e) => patchSettings({ enable_live_notification: e.target.checked }));
   document.getElementById("syncSysCalBtn").addEventListener("click", syncToSystemCalendar);
   document.getElementById("openPeriodsFromSet").addEventListener("click", openPeriodTimesSheet);
   document.getElementById("exportIcsSetBtn").addEventListener("click", handleExportIcs);
@@ -1683,30 +1626,8 @@ function renderSettings() {
 
   if (sys) {
     document.getElementById("permNotifBtn")?.addEventListener("click", () => window.AndroidBridge.requestNotificationPermission());
-    document.getElementById("permPromotedBtn")?.addEventListener("click", () => window.AndroidBridge.requestPromotedNotificationPermission());
     document.getElementById("permAlarmBtn")?.addEventListener("click", () => window.AndroidBridge.requestExactAlarmPermission());
     document.getElementById("permCalBtn")?.addEventListener("click", () => window.AndroidBridge.requestCalendarPermission());
-    document.getElementById("previewIslandBtn")?.addEventListener("click", () => {
-      if (!window.AndroidBridge?.previewLiveIsland) return;
-      const focusCourse = appState?.focus?.course;
-      const cName = focusCourse ? focusCourse.name.replace(/[■☆].*$/, "").trim() : "操作系统原理";
-      const cSub = focusCourse?.location ? `${focusCourse.location} · 15分钟后开课` : "安宁校区 N2501 · 15分钟后开课";
-      try {
-        const res = JSON.parse(window.AndroidBridge.previewLiveIsland(cName, cSub, "15分") || "{}");
-        if (res.ok) {
-          const tip = res.vivoIslandSupported
-            ? "已按 vivo 原子岛协议推送，请查看状态栏与锁屏"
-            : res.promotable
-            ? "已触发 Android 16 原生实况通知（请确认系统实况开关已开启）"
-            : "已发送实况倒计时通知（vivo 原子岛白名单生效前将自动展示在通知栏）";
-          showToast("实况通知已发出", tip, ICONS.bell);
-        } else {
-          showToast("发送失败", res.error || "请先开启通知权限", ICONS.bell);
-        }
-      } catch (err) {
-        showToast("发送失败", err.message, ICONS.bell);
-      }
-    });
   }
 
   document.getElementById("savePrefBtn").addEventListener("click", async () => {
@@ -1828,7 +1749,6 @@ window.__onNativeWebHtmlCaptured = async function (payloadStr) {
     parsedPreview = parsed.courses || [];
     parsedSource = parsed.source || "";
     parsedError = parsed.apiError || "";
-    parsedDebugInput = parsed.debugInput || "";
     renderAI();
     scrollChatToBottom();
     if (parsedPreview.length) {

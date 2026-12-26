@@ -15,7 +15,7 @@ import java.util.TimeZone;
 /**
  * 原生 CalendarContract 写入工具：
  * 一键将整学期课表与课前闹钟直接写入 vivo 原生系统日历，
- * 由 OriginOS 官方原子岛在课前自动接管上岛、锁屏卡片与熄屏提醒（零厂商白名单门槛）。
+ * 将课小助的课程与考试日程同步到手机系统日历，借助系统日历实现稳定可靠的课前与考前提醒。
  */
 public class CalendarSyncHelper {
     private static final String SYNC_TAG = "[课小助同步]";

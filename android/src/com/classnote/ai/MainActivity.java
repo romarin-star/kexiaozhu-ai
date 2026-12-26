@@ -694,21 +694,10 @@ public class MainActivity extends Activity {
                     AlarmManager am = (AlarmManager) activity.getSystemService(Context.ALARM_SERVICE);
                     exactAlarmOk = am != null && am.canScheduleExactAlarms();
                 }
-                boolean supportsPromoted = Build.VERSION.SDK_INT >= 36;
-                boolean promotedOk = supportsPromoted && Api36LiveUpdateHelper.canPostPromotedNotifications(activity);
-                boolean isVivo = VivoIslandHelper.isVivoDevice();
-                boolean vivoIslandSupported = VivoIslandHelper.isSupportCustomFun(activity);
-                boolean vivoSceneEnabled = VivoIslandHelper.getSceneStatus(activity);
-
                 obj.put("sdkInt", Build.VERSION.SDK_INT);
                 obj.put("notifOk", notifOk);
                 obj.put("calOk", calOk);
                 obj.put("exactAlarmOk", exactAlarmOk);
-                obj.put("supportsPromoted", supportsPromoted);
-                obj.put("promotedOk", promotedOk);
-                obj.put("isVivo", isVivo);
-                obj.put("vivoIslandSupported", vivoIslandSupported);
-                obj.put("vivoSceneEnabled", vivoSceneEnabled);
             } catch (Throwable ignored) {}
             return obj.toString();
         }
@@ -725,22 +714,6 @@ public class MainActivity extends Activity {
                         intent.putExtra(Settings.EXTRA_APP_PACKAGE, activity.getPackageName());
                         activity.startActivity(intent);
                     }
-                } catch (Throwable ignored) {
-                    activity.openAppSettingsFallback();
-                }
-            });
-        }
-
-        @JavascriptInterface
-        public void requestPromotedNotificationPermission() {
-            activity.runOnUiThread(() -> {
-                if (Build.VERSION.SDK_INT >= 36 && Api36LiveUpdateHelper.openPromotionSettings(activity)) {
-                    return;
-                }
-                try {
-                    Intent fallback = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS);
-                    fallback.putExtra(Settings.EXTRA_APP_PACKAGE, activity.getPackageName());
-                    activity.startActivity(fallback);
                 } catch (Throwable ignored) {
                     activity.openAppSettingsFallback();
                 }
@@ -774,56 +747,6 @@ public class MainActivity extends Activity {
                     activity.openAppSettingsFallback();
                 }
             });
-        }
-
-        @JavascriptInterface
-        public void updateLiveNotification(
-                String courseName,
-                String subtitle,
-                String shortChip,
-                long targetEpochMs,
-                int progressPct,
-                boolean isOngoing
-        ) {
-            try {
-                LiveNotificationHelper.postLiveNotification(
-                        activity, courseName, subtitle, shortChip, targetEpochMs, progressPct, isOngoing
-                );
-            } catch (Throwable ignored) {}
-        }
-
-        @JavascriptInterface
-        public void cancelLiveNotification() {
-            try {
-                LiveNotificationHelper.cancelLiveNotification(activity);
-            } catch (Throwable ignored) {}
-        }
-
-        @JavascriptInterface
-        public String previewLiveIsland(String courseName, String subtitle, String shortChip) {
-            JSONObject res = new JSONObject();
-            try {
-                long target = System.currentTimeMillis() + 15 * 60 * 1000L;
-                boolean promotable = LiveNotificationHelper.postLiveNotification(
-                        activity,
-                        (courseName != null && !courseName.isEmpty()) ? courseName : "课小助实况测试",
-                        (subtitle != null && !subtitle.isEmpty()) ? subtitle : "N2304 · 15分钟后开课",
-                        (shortChip != null && !shortChip.isEmpty()) ? shortChip : "15分",
-                        target,
-                        75,
-                        false
-                );
-                res.put("ok", true);
-                res.put("promotable", promotable);
-                res.put("isVivo", VivoIslandHelper.isVivoDevice());
-                res.put("vivoIslandSupported", VivoIslandHelper.isSupportCustomFun(activity));
-            } catch (Throwable e) {
-                try {
-                    res.put("ok", false);
-                    res.put("error", e.getMessage());
-                } catch (Throwable ignored) {}
-            }
-            return res.toString();
         }
 
         @JavascriptInterface

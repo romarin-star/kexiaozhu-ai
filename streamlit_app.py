@@ -14,7 +14,7 @@ ROOT = Path(__file__).parent
 
 with st.sidebar:
     st.title("课小助（ClassNote AI）")
-    st.caption("基于 AI 的校园生活效率工具 · v3.9.2")
+    st.caption("基于 AI 的校园生活效率工具 · v4.0.0")
     st.markdown(
         """
         **核心功能**

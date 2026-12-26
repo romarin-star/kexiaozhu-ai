@@ -13,7 +13,7 @@ import android.widget.RemoteViews;
 import org.json.JSONObject;
 
 /**
- * 原生 4x2 可滚动桌面课表小组件（方案一暖纸无衬线风格）
+ * 原生 4x2 可滚动桌面课表小组件（暖纸无衬线风格）
  */
 public class TodayWidgetProvider extends AppWidgetProvider {
     public static final String KEY_WIDGET_JSON = "saved_widget_json";

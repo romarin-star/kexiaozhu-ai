@@ -58,10 +58,10 @@
 ### 3. 主动式课前提醒 & 原生安卓系统级联动
 - **标准 `.ics` 导出与 JSON 备份**：一键导出通用日历文件与不含 API Key 的安全 JSON 课表备份。
 - **独立安卓安装包（[课小助_v4.0.0.apk](./课小助_v4.0.0.apk)）**：无需 Android Studio / Gradle，通过原生 Java Bridge 实现：
-  - **vivo OriginOS 5/6 原子岛 + 状态栏胶囊双协议**（`VivoIslandHelper` 遵循 vivo 官方 `doc/896` 规范，注入 `notification.superx.island` 与 `notification.superx.capsule`）+ **Android 16 原生 Live Updates 实况通知**
+  - **系统日历一键同步**（课程 + 考试/DDL 全量写入手机系统日历，借助系统日历稳定准时提醒）
   - 桌面 **4×2 可滚动 `ListView` 小组件**（`TodayWidgetProvider` / `TodayWidgetService`）
   - **内置教务登录浏览器**（`EduBrowserOverlay`），登录后一键抓取课表 HTML
-  - 未来 14 天后台精准闹钟（`AlarmManager` + 开机自启恢复，闹钟到点自动点亮实况/原子岛）与**系统日历一键同步**
+  - 未来 14 天后台精准闹钟（`AlarmManager` + 开机自启恢复）与课前本地通知
   - 原生 `HttpURLConnection` 异步代理，无跨域直连各大模型 API，并支持 20 页 PDF 渲染
 
 ---
@@ -122,7 +122,7 @@ python server.py
 
 ### 方式四：Android 真机安装与重新构建 APK
 
-- 直接下载根目录的 [课小助_v3.9.2.apk](./课小助_v3.9.2.apk) 安装到 Android 手机即可离线独立使用。
+- 直接下载根目录的 [课小助_v4.0.0.apk](./课小助_v4.0.0.apk) 安装到 Android 手机即可离线独立使用。
 - 如需自行从最新源码重新编译 APK，配置好本地 JDK 17 与 Android SDK Build-Tools（通过 `JAVA_HOME` / `ANDROID_HOME` 指定）后运行：
 
 ```bash
@@ -135,7 +135,7 @@ python build_apk.py
 
 ```text
 kexiaozhu-ai/
-├── index.html                # 课小助 v3.9.2 前端入口（GitHub Pages 直接运行）
+├── index.html                # 课小助 v4.0.0 前端入口（GitHub Pages 直接运行）
 ├── styles.css                # 暖纸极简 UI 样式（含浅色/深色主题）
 ├── engine.js                 # 前端核心排课引擎、三路径 HTML 解析与默认课表
 ├── app.js                    # 移动端交互层、周课表渲染与导入/备份流程
@@ -149,13 +149,13 @@ kexiaozhu-ai/
 ├── data/                     # FastAPI 示例课表与默认配置文件
 │   ├── schedule.json
 │   └── settings.json
-├── android/                  # 最新 v3.9.2 原生安卓工程完整源码（已剔除密钥与编译产物）
+├── android/                  # 最新 v4.0.0 原生安卓工程完整源码（已剔除密钥与编译产物）
 │   ├── AndroidManifest.xml
 │   ├── src/com/classnote/ai/ # MainActivity、桌面小组件、内置教务浏览器、通知/日历联动
 │   ├── res/                  # 图标、桌面小组件布局与样式资源
 │   └── assets/www/           # 同步后的离线前端资源
 ├── android_source.zip        # android/ 源码打包归档（已剔除签名密钥与编译产物）
 ├── docs/preview/             # 界面与系统架构高清预览图（5 张）
-├── 课小助_v3.9.2.apk          # 已签名的独立安卓安装包
+├── 课小助_v4.0.0.apk          # 已签名的独立安卓安装包
 └── 课小助_演示视频.mp4        # 1080p 配音字幕项目演示视频
 ```

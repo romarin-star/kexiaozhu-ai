@@ -77,12 +77,5 @@ public class ReminderReceiver extends BroadcastReceiver {
         if (title == null) title = "上课提醒";
         if (body == null) body = "课程即将开始，请做好准备。";
         showAlertNotification(context, id, title, body);
-
-        // 闹钟到达时同步点亮 vivo 原子岛 / Android 16 实况倒计时胶囊
-        try {
-            String courseName = title.contains("·") ? title.substring(title.indexOf("·") + 1).trim() : title;
-            long targetMs = System.currentTimeMillis() + 15 * 60 * 1000L;
-            LiveNotificationHelper.postLiveNotification(context, courseName, body, "即将上课", targetMs, 85, false);
-        } catch (Throwable ignored) {}
     }
 }
